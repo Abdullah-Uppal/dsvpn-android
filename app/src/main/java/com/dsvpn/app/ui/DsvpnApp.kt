@@ -18,6 +18,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -65,18 +67,18 @@ fun DsvpnApp() {
                     entry<DsvpnDestination.Home> {
                         WithBadgeTransition {
                             HomeRoute(
-                                onOpenProfiles = { backStack.add(DsvpnDestination.Profiles) },
-                                onOpenSettings = { backStack.add(DsvpnDestination.Settings) }
+                                onOpenProfiles = { backStack.open(DsvpnDestination.Home, DsvpnDestination.Profiles) },
+                                onOpenSettings = { backStack.open(DsvpnDestination.Home, DsvpnDestination.Settings) }
                             )
                         }
                     }
                     entry<DsvpnDestination.Profiles> {
                         WithBadgeTransition {
                             ProfilesRoute(
-                                onBack = { backStack.removeLastOrNull() },
-                                onAddProfile = { backStack.add(DsvpnDestination.EditProfile()) },
+                                onBack = { backStack.close(DsvpnDestination.Profiles) },
+                                onAddProfile = { backStack.open(DsvpnDestination.Profiles, DsvpnDestination.EditProfile()) },
                                 onEditProfile = { profileId ->
-                                    backStack.add(DsvpnDestination.EditProfile(profileId))
+                                    backStack.open(DsvpnDestination.Profiles, DsvpnDestination.EditProfile(profileId))
                                 }
                             )
                         }
@@ -84,7 +86,7 @@ fun DsvpnApp() {
                     entry<DsvpnDestination.Settings> {
                         WithBadgeTransition {
                             SettingsRoute(
-                                onBack = { backStack.removeLastOrNull() }
+                                onBack = { backStack.close(DsvpnDestination.Settings) }
                             )
                         }
                     }
@@ -92,8 +94,8 @@ fun DsvpnApp() {
                         WithBadgeTransition {
                             EditProfileRoute(
                                 profileId = key.profileId,
-                                onSaved = { backStack.removeLastOrNull() },
-                                onClose = { backStack.removeLastOrNull() }
+                                onSaved = { backStack.close(key) },
+                                onClose = { backStack.close(key) }
                             )
                         }
                     }
@@ -101,6 +103,15 @@ fun DsvpnApp() {
             )
         }
     }
+}
+
+// Screens stay tappable while they animate out, so only the top one may navigate.
+private fun NavBackStack<NavKey>.open(from: NavKey, to: NavKey) {
+    if (lastOrNull() == from) add(to)
+}
+
+private fun NavBackStack<NavKey>.close(screen: NavKey) {
+    if (size > 1 && lastOrNull() == screen) removeAt(lastIndex)
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
