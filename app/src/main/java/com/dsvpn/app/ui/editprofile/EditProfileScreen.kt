@@ -57,6 +57,7 @@ import com.dsvpn.app.ui.components.DsvpnPageTopBar
 import com.dsvpn.app.ui.components.DsvpnSection
 import com.dsvpn.app.ui.components.ProfileBadge
 import com.dsvpn.app.ui.components.ShapedIcon
+import com.dsvpn.app.ui.components.topBarBlur
 
 @Composable
 fun EditProfileRoute(
@@ -127,6 +128,7 @@ fun EditProfileScreen(
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollState = rememberScrollState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = DsvpnDefaults.pageColor,
@@ -150,8 +152,9 @@ fun EditProfileScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .topBarBlur(padding.calculateTopPadding(), scrollState)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)

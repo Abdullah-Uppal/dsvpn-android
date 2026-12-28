@@ -53,6 +53,7 @@ import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.DsvpnPageTopBar
 import com.dsvpn.app.ui.components.DsvpnSection
 import com.dsvpn.app.ui.components.ShapedIcon
+import com.dsvpn.app.ui.components.topBarBlur
 import com.dsvpn.app.ui.theme.md_theme_dark_primary
 import com.dsvpn.app.ui.theme.md_theme_dark_surfaceBright
 import com.dsvpn.app.ui.theme.md_theme_dark_surfaceContainer
@@ -89,6 +90,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollState = rememberScrollState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = DsvpnDefaults.pageColor,
@@ -99,7 +101,8 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .topBarBlur(padding.calculateTopPadding(), scrollState)
+                .verticalScroll(scrollState)
                 .padding(padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)

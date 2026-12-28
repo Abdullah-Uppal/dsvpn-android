@@ -80,6 +80,7 @@ import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.DsvpnPageTopBar
 import com.dsvpn.app.ui.components.ProfileBadge
 import com.dsvpn.app.ui.components.ShapedIcon
+import com.dsvpn.app.ui.components.topBarBlur
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -211,7 +212,9 @@ fun ProfilesScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .topBarBlur(padding.calculateTopPadding(), listState),
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,

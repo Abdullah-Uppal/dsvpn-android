@@ -123,6 +123,7 @@ private fun TopBarActions(content: @Composable RowScope.() -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun pageTopBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
-    containerColor = DsvpnDefaults.pageColor,
-    scrolledContainerColor = DsvpnDefaults.pageColor
+    containerColor = Color.Transparent,
+    scrolledContainerColor = Color.Transparent,
+    subtitleContentColor = MaterialTheme.colorScheme.onSurface
 )
