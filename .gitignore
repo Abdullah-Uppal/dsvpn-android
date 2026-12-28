@@ -13,3 +13,16 @@
 .externalNativeBuild
 .cxx
 local.properties
+.kotlin
+.artifacts
+
+# Android Studio state for this machine
+/.idea/deploymentTargetSelector.xml
+/.idea/deviceManager.xml
+
+# Built apps and signing keys
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
