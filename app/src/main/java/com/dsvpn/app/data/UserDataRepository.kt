@@ -18,11 +18,9 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 interface UserDataRepository {
     val autoReconnectEnabled: Flow<Boolean>
-    val killSwitchEnabled: Flow<Boolean>
     val theme: Flow<String>
 
     suspend fun setAutoReconnectEnabled(enabled: Boolean)
-    suspend fun setKillSwitchEnabled(enabled: Boolean)
     suspend fun setTheme(theme: String)
 }
 
@@ -33,16 +31,11 @@ class UserDataRepositoryImpl @Inject constructor(
 
     private object PreferencesKeys {
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
-        val KILL_SWITCH = booleanPreferencesKey("kill_switch")
         val THEME = stringPreferencesKey("theme")
     }
 
     override val autoReconnectEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[PreferencesKeys.AUTO_RECONNECT] ?: true
-    }
-
-    override val killSwitchEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.KILL_SWITCH] ?: false
     }
 
     override val theme: Flow<String> = context.dataStore.data.map { preferences ->
@@ -52,12 +45,6 @@ class UserDataRepositoryImpl @Inject constructor(
     override suspend fun setAutoReconnectEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.AUTO_RECONNECT] = enabled
-        }
-    }
-
-    override suspend fun setKillSwitchEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.KILL_SWITCH] = enabled
         }
     }
 

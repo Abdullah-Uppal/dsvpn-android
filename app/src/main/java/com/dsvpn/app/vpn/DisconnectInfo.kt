@@ -15,6 +15,7 @@ data class DisconnectInfo(
         HANDSHAKE_FAILED,
         DECRYPT_FAILED,
         RECONNECT_EXHAUSTED,
+        CONNECTION_LOST,
         STOPPED_BY_USER,
         REVOKED,
         MISSING_CONFIGURATION,
@@ -27,6 +28,7 @@ data class DisconnectInfo(
             Code.HANDSHAKE_FAILED -> "Couldn't complete the secure handshake. Check the key."
             Code.DECRYPT_FAILED -> "Connection became corrupted and was closed."
             Code.RECONNECT_EXHAUSTED -> "All reconnection attempts failed."
+            Code.CONNECTION_LOST -> "The connection dropped. Auto-reconnect is off."
             Code.STOPPED_BY_USER -> "Disconnected."
             Code.REVOKED -> "Another VPN took over the connection."
             Code.MISSING_CONFIGURATION -> "No server configuration found."

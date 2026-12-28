@@ -3,6 +3,7 @@ package com.dsvpn.app.vpn
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -18,6 +19,7 @@ class TunnelConnection(
     private val serverPort: Int,
     psk: ByteArray,
     private val profileId: String?,
+    private val autoReconnect: () -> Boolean,
     private val callbacks: Callbacks
 ) {
 
@@ -117,6 +119,11 @@ class TunnelConnection(
                 if (!running.get()) break
             }
 
+            if (!autoReconnect()) {
+                finishWithoutRetry(established, outcome.exceptionOrNull())
+                return
+            }
+
             attempt++
             if (attempt > DsvpnConstants.RECONNECT_ATTEMPTS) {
                 finish(
@@ -142,6 +149,15 @@ class TunnelConnection(
         }
     }
 
+    private fun finishWithoutRetry(established: Boolean, error: Throwable?) {
+        val code = when {
+            established -> DisconnectInfo.Code.CONNECTION_LOST
+            error is HandshakeException || error is EOFException -> DisconnectInfo.Code.HANDSHAKE_FAILED
+            else -> DisconnectInfo.Code.TCP_CONNECT_FAILED
+        }
+        finish(code, "Auto-reconnect is off: ${error?.message ?: "session ended"}")
+    }
+
     private fun finish(code: DisconnectInfo.Code, detail: String) {
         running.set(false)
         session?.close()
@@ -151,14 +167,10 @@ class TunnelConnection(
     private fun connectAndHandshake(): Session {
         val socket = Socket()
         try {
-            // An unconnected Java socket has no underlying file descriptor yet,
-            // and protect() would have nothing to act on. Binding to an
-            // ephemeral port forces the fd into existence.
+            // Binding creates the file descriptor that protect() needs.
             socket.bind(InetSocketAddress(0))
 
-            // Before connect(): the tunnel's own socket must bypass the tunnel,
-            // which is what protect() does in place of the iOS excludedRoutes
-            // and upstream's firewall rules.
+            // Must precede connect(), or the socket is routed into its own tunnel.
             if (!callbacks.protectSocket(socket)) {
                 throw IOException("VpnService.protect() failed")
             }
@@ -250,15 +262,13 @@ class TunnelConnection(
                 }
 
                 if (!codec.drain(read, sink)) {
-                    // uc_decrypt advances the state even on failure, so the
-                    // stream is desynchronized for good — reconnect, as
-                    // vpn.c:466-472 does.
+                    // The cipher state is out of sync after a failure, so reconnect.
                     Log.w(TAG, "corrupted stream, dropping session")
                     break
                 }
             }
         } catch (_: InterruptedIOException) {
-            // stop() interrupted us; nothing to report.
+            // Interrupted by stop().
         } catch (error: IOException) {
             if (running.get() && !current.closed.get()) Log.w(TAG, "rx failed", error)
         } finally {

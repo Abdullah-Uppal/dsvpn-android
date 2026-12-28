@@ -38,9 +38,9 @@ class ProfileRepository @Inject constructor(
     private val _activeProfileId = MutableStateFlow<String?>(null)
     val activeProfileId: StateFlow<String?> = _activeProfileId.asStateFlow()
 
-    init {
-        scope.launch { hydrate() }
-    }
+    private val hydration = scope.launch { hydrate() }
+
+    suspend fun awaitLoaded() = hydration.join()
 
     private suspend fun hydrate() {
         val preferences = context.profileDataStore.data.first()

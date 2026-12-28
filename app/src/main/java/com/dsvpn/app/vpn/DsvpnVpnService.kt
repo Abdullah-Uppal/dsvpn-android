@@ -15,6 +15,7 @@ import com.dsvpn.app.MainActivity
 import com.dsvpn.app.R
 import com.dsvpn.app.data.PskStore
 import com.dsvpn.app.data.ProfileRepository
+import com.dsvpn.app.data.UserDataRepository
 import com.dsvpn.app.data.model.ConnectionState
 import com.dsvpn.app.data.model.VpnProfile
 import dagger.hilt.android.AndroidEntryPoint
@@ -24,8 +25,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -37,13 +40,24 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
 
     @Inject lateinit var tunnelState: TunnelState
 
+    @Inject lateinit var userDataRepository: UserDataRepository
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private var connectJob: Job? = null
     private var connection: TunnelConnection? = null
     private var tunInterface: ParcelFileDescriptor? = null
     private var profile: VpnProfile? = null
 
+    @Volatile
+    private var autoReconnect = true
+
     private val tearingDown = AtomicBoolean(false)
+
+    override fun onCreate() {
+        super.onCreate()
+        scope.launch { userDataRepository.autoReconnectEnabled.collect { autoReconnect = it } }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -52,20 +66,13 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
                 return START_NOT_STICKY
             }
 
-            else -> {
-                val profileId = intent?.getStringExtra(EXTRA_PROFILE_ID)
-                if (profileId == null) {
-                    stopTunnel(DisconnectInfo.Code.MISSING_CONFIGURATION, "No profile selected")
-                    return START_NOT_STICKY
-                }
-                startTunnel(profileId)
-            }
+            else -> startTunnel(intent?.getStringExtra(EXTRA_PROFILE_ID))
         }
         return START_NOT_STICKY
     }
 
-    private fun startTunnel(profileId: String) {
-        if (connection != null) {
+    private fun startTunnel(profileId: String?) {
+        if (connection != null || connectJob?.isActive == true) {
             Log.i(TAG, "already running")
             return
         }
@@ -73,15 +80,18 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         tunnelState.clearDisconnect()
         tunnelState.update(ConnectionState.Connecting)
 
-        // Foreground first: on API 26+ we have a few seconds to call this or the
-        // system kills us, and connecting can take much longer than that.
+        // Must run first: the system kills the service if this is delayed.
         startForegroundNotification(ConnectionState.Connecting, profileName = null)
 
-        scope.launch { connect(profileId) }
+        connectJob = scope.launch { connect(profileId) }
     }
 
-    private suspend fun connect(profileId: String) {
-        val profile = profileRepository.getProfile(profileId)
+    private suspend fun connect(requestedProfileId: String?) {
+        profileRepository.awaitLoaded()
+        autoReconnect = userDataRepository.autoReconnectEnabled.first()
+
+        val profileId = requestedProfileId ?: profileRepository.activeProfileId.value
+        val profile = profileId?.let(profileRepository::getProfile)
         if (profile == null) {
             stopTunnel(DisconnectInfo.Code.MISSING_CONFIGURATION, "Profile $profileId not found")
             return
@@ -89,15 +99,13 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         this.profile = profile
         startForegroundNotification(ConnectionState.Connecting, profile.name)
 
-        val psk = pskStore.load(profileId)
+        val psk = pskStore.load(profile.id)
         if (psk == null) {
             stopTunnel(DisconnectInfo.Code.MISSING_KEY, "No key stored for '${profile.name}'")
             return
         }
 
-        // Resolve *before* the tun interface exists. Once it is up, a DNS lookup
-        // would be routed into the tunnel that is not connected yet. The
-        // resolved address is then reused for every reconnect.
+        // Resolve before the tun interface exists, or the lookup is routed into it.
         val address = try {
             InetAddress.getByName(profile.serverAddress)
         } catch (error: Exception) {
@@ -113,7 +121,8 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             serverAddress = address,
             serverPort = profile.serverPort,
             psk = psk,
-            profileId = profileId,
+            profileId = profile.id,
+            autoReconnect = { autoReconnect },
             callbacks = this
         ).also { it.start() }
     }
@@ -137,9 +146,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             .addAddress(profile.localTunIp, 32)
             .addRoute("0.0.0.0", 0)
 
-        // Mirror the iOS client: map the tun IPv4 into 64:ff9b::/96 and take the
-        // default v6 route too, so IPv6 traffic enters the tunnel instead of
-        // leaking around it on a dual-stack network.
+        // Route IPv6 into the tunnel too, so it cannot leak around it.
         profile.localTunIp.split(".").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }
             ?.let { octets ->
                 val local6 = "64:ff9b::%02x%02x:%02x%02x".format(
@@ -159,10 +166,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         }
         builder.setConfigureIntent(activityPendingIntent())
 
-        // Note: we deliberately do *not* exclude our own package. protect() on
-        // the tunnel socket is what keeps the tunnel out of itself; excluding
-        // the whole app would quietly route the user's in-app traffic around
-        // the VPN too.
+        // Do not exclude our own package: that would send in-app traffic around the VPN.
         return builder.establish()
     }
 
