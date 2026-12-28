@@ -260,7 +260,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(profileName ?: getString(R.string.app_name))
             .setContentText(text)
-            .setSmallIcon(R.drawable.ic_shield_lock_filled)
+            .setSmallIcon(R.drawable.ic_dsvpn_notification)
             .setContentIntent(activityPendingIntent())
             .setOngoing(true)
             .addAction(

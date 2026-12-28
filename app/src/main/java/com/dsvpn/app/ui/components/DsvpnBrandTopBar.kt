@@ -1,11 +1,13 @@
 package com.dsvpn.app.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -21,9 +23,39 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dsvpn.app.R
+import kotlin.math.roundToInt
+
+private const val HANKEN_GROTESK_CAP_HEIGHT = 0.697f
+
+// The rounded logo looks shorter than the letters at equal height, so it extends past them.
+private const val LOGO_OVERSHOOT = 0.06f
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DsvpnWordmark(modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+    val capHeight = with(LocalDensity.current) { style.fontSize.toDp() * HANKEN_GROTESK_CAP_HEIGHT }
+    Row(
+        modifier = modifier.clearAndSetSemantics { contentDescription = "DSVPN" },
+        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_dsvpn_logo),
+            contentDescription = null,
+            modifier = Modifier
+                .height(capHeight * (1 + 2 * LOGO_OVERSHOOT))
+                .alignBy { (it.measuredHeight * (1 + LOGO_OVERSHOOT) / (1 + 2 * LOGO_OVERSHOOT)).roundToInt() }
+        )
+        Text(text = "SVPN", style = style, maxLines = 1, modifier = Modifier.alignByBaseline())
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,18 +65,7 @@ fun DsvpnBrandTopBar(
 ) {
     TopAppBar(
         title = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_shield_lock_filled),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp)
-                )
-                Text(text = "DSVPN", style = MaterialTheme.typography.headlineSmallEmphasized)
-            }
+            DsvpnWordmark()
         },
         actions = { TopBarActions(actions) },
         colors = TopAppBarDefaults.topAppBarColors(
