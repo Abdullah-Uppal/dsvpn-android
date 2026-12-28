@@ -6,7 +6,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import com.dsvpn.app.R
 
 val AppFontFamily = FontFamily(
@@ -30,47 +29,40 @@ val AppFontFamily = FontFamily(
     Font(R.font.hanken_grotesk_black_italic, FontWeight.Black, FontStyle.Italic)
 )
 
-// Mirrors the Hanken Grotesk type scale from the DSVPN Stitch design tokens,
-// mapped onto the closest Material 3 typography roles.
+private val Baseline = Typography()
+
+private fun TextStyle.branded(weight: FontWeight? = fontWeight) =
+    copy(fontFamily = AppFontFamily, fontWeight = weight)
+
 val Typography = Typography(
-    headlineMedium = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 22.sp,
-        lineHeight = 28.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.25.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
-    )
+    displayLarge = Baseline.displayLarge.branded(),
+    displayMedium = Baseline.displayMedium.branded(),
+    displaySmall = Baseline.displaySmall.branded(),
+    headlineLarge = Baseline.headlineLarge.branded(),
+    headlineMedium = Baseline.headlineMedium.branded(FontWeight.SemiBold),
+    headlineSmall = Baseline.headlineSmall.branded(),
+    titleLarge = Baseline.titleLarge.branded(FontWeight.SemiBold),
+    titleMedium = Baseline.titleMedium.branded(),
+    titleSmall = Baseline.titleSmall.branded(),
+    bodyLarge = Baseline.bodyLarge.branded(),
+    bodyMedium = Baseline.bodyMedium.branded(),
+    bodySmall = Baseline.bodySmall.branded(),
+    labelLarge = Baseline.labelLarge.branded(),
+    labelMedium = Baseline.labelMedium.branded(),
+    labelSmall = Baseline.labelSmall.branded(),
+    displayLargeEmphasized = Baseline.displayLargeEmphasized.branded(FontWeight.Bold),
+    displayMediumEmphasized = Baseline.displayMediumEmphasized.branded(FontWeight.Bold),
+    displaySmallEmphasized = Baseline.displaySmallEmphasized.branded(FontWeight.Bold),
+    headlineLargeEmphasized = Baseline.headlineLargeEmphasized.branded(FontWeight.Bold),
+    headlineMediumEmphasized = Baseline.headlineMediumEmphasized.branded(FontWeight.Bold),
+    headlineSmallEmphasized = Baseline.headlineSmallEmphasized.branded(FontWeight.Bold),
+    titleLargeEmphasized = Baseline.titleLargeEmphasized.branded(FontWeight.SemiBold),
+    titleMediumEmphasized = Baseline.titleMediumEmphasized.branded(FontWeight.SemiBold),
+    titleSmallEmphasized = Baseline.titleSmallEmphasized.branded(FontWeight.SemiBold),
+    bodyLargeEmphasized = Baseline.bodyLargeEmphasized.branded(),
+    bodyMediumEmphasized = Baseline.bodyMediumEmphasized.branded(),
+    bodySmallEmphasized = Baseline.bodySmallEmphasized.branded(),
+    labelLargeEmphasized = Baseline.labelLargeEmphasized.branded(FontWeight.SemiBold),
+    labelMediumEmphasized = Baseline.labelMediumEmphasized.branded(FontWeight.SemiBold),
+    labelSmallEmphasized = Baseline.labelSmallEmphasized.branded(FontWeight.SemiBold),
 )

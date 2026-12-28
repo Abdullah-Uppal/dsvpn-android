@@ -2,7 +2,6 @@ package com.dsvpn.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Light scheme, generated from the DSVPN Stitch design tokens.
 val md_theme_light_primary = Color(0xFF004B71)
 val md_theme_light_onPrimary = Color(0xFFFFFFFF)
 val md_theme_light_primaryContainer = Color(0xFF006495)
@@ -40,7 +39,6 @@ val md_theme_light_surfaceContainer = Color(0xFFEEEDF1)
 val md_theme_light_surfaceContainerHigh = Color(0xFFE8E8EB)
 val md_theme_light_surfaceContainerHighest = Color(0xFFE2E2E5)
 
-// "Fixed" roles are theme-invariant by the Material 3 spec, shared by both schemes.
 val md_theme_fixed_primaryFixed = Color(0xFFCBE6FF)
 val md_theme_fixed_onPrimaryFixed = Color(0xFF001E30)
 val md_theme_fixed_primaryFixedDim = Color(0xFF8FCDFF)
@@ -54,7 +52,6 @@ val md_theme_fixed_onTertiaryFixed = Color(0xFF211B00)
 val md_theme_fixed_tertiaryFixedDim = Color(0xFFDBC766)
 val md_theme_fixed_onTertiaryFixedVariant = Color(0xFF524600)
 
-// Dark scheme, derived to preserve the DSVPN brand hue (Stitch only exported a light theme).
 val md_theme_dark_primary = Color(0xFF8FCDFF)
 val md_theme_dark_onPrimary = Color(0xFF00344F)
 val md_theme_dark_primaryContainer = Color(0xFF004B71)

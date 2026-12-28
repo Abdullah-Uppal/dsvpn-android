@@ -18,7 +18,11 @@ class HomeViewModel @Inject constructor(
     private val repository: VpnRepository
 ) : ViewModel() {
 
-    private val hasKey = combine(repository.activeProfileId, repository.profiles) { id, _ -> id }
+    private val hasKey = combine(
+        repository.activeProfileId,
+        repository.profiles,
+        repository.connectionState
+    ) { id, _, state -> state.activeProfileId ?: id }
         .map { id -> id != null && repository.hasKey(id) }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -30,7 +34,7 @@ class HomeViewModel @Inject constructor(
     ) { connectionState, profiles, activeProfileId, lastDisconnect, hasKey ->
         HomeUiState(
             connectionState = connectionState,
-            activeProfile = profiles.find { it.id == activeProfileId },
+            activeProfile = profiles.find { it.id == (connectionState.activeProfileId ?: activeProfileId) },
             lastDisconnect = lastDisconnect,
             hasKey = hasKey
         )

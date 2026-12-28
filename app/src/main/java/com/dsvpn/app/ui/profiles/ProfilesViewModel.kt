@@ -6,6 +6,7 @@ import com.dsvpn.app.data.VpnRepository
 import com.dsvpn.app.data.model.ConnectionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -17,15 +18,24 @@ class ProfilesViewModel @Inject constructor(
     private val repository: VpnRepository
 ) : ViewModel() {
 
+    private val _isSelectionMode = MutableStateFlow(false)
+    private val _selectedProfileIds = MutableStateFlow<Set<String>>(emptySet())
+
     val uiState: StateFlow<ProfilesUiState> = combine(
         repository.profiles,
         repository.activeProfileId,
-        repository.connectionState
-    ) { profiles, activeProfileId, connectionState ->
+        repository.connectionState,
+        _isSelectionMode,
+        _selectedProfileIds
+    ) { profiles, activeProfileId, connectionState, isSelectionMode, selectedProfileIds ->
         ProfilesUiState(
             profiles = profiles,
             activeProfileId = activeProfileId,
-            isConnected = connectionState is ConnectionState.Connected
+            tunnelProfileId = connectionState.activeProfileId,
+            isConnected = connectionState is ConnectionState.Connected,
+            isEngaged = connectionState.isEngaged,
+            isSelectionMode = isSelectionMode,
+            selectedProfileIds = selectedProfileIds
         )
     }.stateIn(
         scope = viewModelScope,
@@ -39,5 +49,34 @@ class ProfilesViewModel @Inject constructor(
 
     fun deleteProfile(id: String) {
         viewModelScope.launch { repository.deleteProfile(id) }
+    }
+
+    fun toggleSelectionMode(enabled: Boolean) {
+        _isSelectionMode.value = enabled
+        if (!enabled) _selectedProfileIds.value = emptySet()
+    }
+
+    fun toggleProfileSelected(id: String) {
+        val current = _selectedProfileIds.value
+        val updated = if (current.contains(id)) current - id else current + id
+        _selectedProfileIds.value = updated
+        if (updated.isEmpty()) {
+            _isSelectionMode.value = false
+        }
+    }
+
+    fun clearSelection() {
+        _selectedProfileIds.value = emptySet()
+        _isSelectionMode.value = false
+    }
+
+    fun deleteSelectedProfiles() {
+        val ids = _selectedProfileIds.value
+        viewModelScope.launch {
+            for (id in ids) {
+                repository.deleteProfile(id)
+            }
+            clearSelection()
+        }
     }
 }

@@ -118,7 +118,6 @@ private val DarkColorScheme = darkColorScheme(
 @Composable
 fun DsvpnTheme(
     themeConfig: String = "System default",
-    // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {

@@ -50,7 +50,7 @@ class EditProfileViewModel @Inject constructor(
                 isNewProfile = false
             )
         } else {
-            EditProfileUiState(isNewProfile = true)
+            EditProfileUiState(profileId = workingProfileId, isNewProfile = true)
         }
 
         viewModelScope.launch { refreshFingerprint() }
@@ -125,6 +125,12 @@ class EditProfileViewModel @Inject constructor(
         )
         viewModelScope.launch { repository.upsertProfile(profile) }
         return profile
+    }
+
+    fun delete() {
+        if (!uiState.value.isNewProfile) {
+            viewModelScope.launch { repository.deleteProfile(workingProfileId) }
+        }
     }
 
     private fun parseKey(raw: String): ByteArray? {

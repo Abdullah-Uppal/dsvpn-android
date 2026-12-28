@@ -18,12 +18,10 @@ class SettingsViewModel @Inject constructor(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         userDataRepository.autoReconnectEnabled,
-        userDataRepository.killSwitchEnabled,
         userDataRepository.theme
-    ) { autoReconnect, killSwitch, theme ->
+    ) { autoReconnect, theme ->
         SettingsUiState(
             autoReconnectEnabled = autoReconnect,
-            killSwitchEnabled = killSwitch,
             theme = theme
         )
     }.stateIn(
@@ -35,12 +33,6 @@ class SettingsViewModel @Inject constructor(
     fun onAutoReconnectChange(enabled: Boolean) {
         viewModelScope.launch {
             userDataRepository.setAutoReconnectEnabled(enabled)
-        }
-    }
-
-    fun onKillSwitchChange(enabled: Boolean) {
-        viewModelScope.launch {
-            userDataRepository.setKillSwitchEnabled(enabled)
         }
     }
 

@@ -2,35 +2,37 @@ package com.dsvpn.app.ui.editprofile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,16 +41,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsvpn.app.R
 import com.dsvpn.app.data.model.VpnProfile
+import com.dsvpn.app.ui.components.DsvpnDefaults
+import com.dsvpn.app.ui.components.DsvpnPageTopBar
+import com.dsvpn.app.ui.components.DsvpnSection
+import com.dsvpn.app.ui.components.ProfileBadge
+import com.dsvpn.app.ui.components.ShapedIcon
 
 @Composable
 fun EditProfileRoute(
@@ -76,6 +83,10 @@ fun EditProfileRoute(
         onImportKeyText = viewModel::importKeyText,
         onImportKeyFile = { filePicker.launch(arrayOf("*/*")) },
         onSaveClick = { onSaved(viewModel.save()) },
+        onDeleteClick = {
+            viewModel.delete()
+            onClose()
+        },
         onCloseClick = onClose,
         modifier = modifier
     )
@@ -94,24 +105,25 @@ fun EditProfileScreen(
     onImportKeyText: (String) -> Unit,
     onImportKeyFile: () -> Unit,
     onSaveClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var pastedKey by rememberSaveable { mutableStateOf("") }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = DsvpnDefaults.pageColor,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(if (uiState.isNewProfile) "New Profile" else "Edit Profile")
-                },
-                navigationIcon = {
-                    IconButton(onClick = onCloseClick) {
-                        Icon(painterResource(R.drawable.ic_close_outlined), contentDescription = "Close")
-                    }
-                },
+            DsvpnPageTopBar(
+                title = if (uiState.isNewProfile) "New profile" else "Edit profile",
+                onBack = onCloseClick,
+                scrollBehavior = scrollBehavior,
                 actions = {
-                    TextButton(onClick = onSaveClick, enabled = uiState.isSaveEnabled) {
+                    Button(
+                        onClick = onSaveClick,
+                        shapes = ButtonDefaults.shapes(),
+                        enabled = uiState.isSaveEnabled
+                    ) {
                         Text("Save")
                     }
                 }
@@ -120,177 +132,51 @@ fun EditProfileScreen(
     ) { padding ->
         Column(
             modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 24.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            EditProfileCard {
-                Text(
-                    text = "NETWORK CONFIGURATION",
-                    style = MaterialTheme.typography.labelLarge,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = uiState.name,
-                    onValueChange = onNameChange,
-                    label = { Text("Profile Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = uiState.serverAddress,
-                    onValueChange = onAddressChange,
-                    label = { Text("Server Address") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    OutlinedTextField(
-                        value = uiState.port,
-                        onValueChange = onPortChange,
-                        label = { Text("Port") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(8.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = uiState.localTunIp,
-                        onValueChange = onLocalTunIpChange,
-                        label = { Text("Local Tunnel IP") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    OutlinedTextField(
-                        value = uiState.remoteTunIp,
-                        onValueChange = onRemoteTunIpChange,
-                        label = { Text("Peer Tunnel IP") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = uiState.dnsServers,
-                        onValueChange = onDnsServersChange,
-                        label = { Text("DNS Servers") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            ProfileHeader(uiState)
+
+            FormSection(title = "Server") {
+                ProfileField(uiState.name, onNameChange, "Profile name")
+                ProfileField(uiState.serverAddress, onAddressChange, "Server address", KeyboardType.Uri)
+                ProfileField(uiState.port, onPortChange, "Port", KeyboardType.Number)
             }
 
-            EditProfileCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_key_outlined),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.height(18.dp)
-                        )
-                        Text(
-                            text = "CRYPTOGRAPHIC KEY",
-                            style = MaterialTheme.typography.labelLarge,
-                            letterSpacing = 1.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        color = if (uiState.hasKey) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.errorContainer
-                        },
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = if (uiState.hasKey) "Loaded" else "Missing",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (uiState.hasKey) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Text(
-                        text = uiState.keyFingerprint
-                            ?.let { "SHA256: $it" }
-                            ?: "No key imported yet.",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    )
-                }
+            FormSection(title = "Tunnel") {
+                ProfileField(uiState.localTunIp, onLocalTunIpChange, "Local tunnel IP")
+                ProfileField(uiState.remoteTunIp, onRemoteTunIpChange, "Peer tunnel IP")
+                ProfileField(uiState.dnsServers, onDnsServersChange, "DNS servers")
+            }
 
-                OutlinedTextField(
-                    value = pastedKey,
-                    onValueChange = { pastedKey = it },
-                    label = { Text("Paste key (base64 or hex)") },
-                    isError = uiState.keyError != null,
-                    supportingText = uiState.keyError?.let { { Text(it) } },
-                    shape = RoundedCornerShape(8.dp),
-                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                    trailingIcon = {
-                        TextButton(
-                            onClick = {
-                                onImportKeyText(pastedKey)
-                                pastedKey = ""
-                            },
-                            enabled = pastedKey.isNotBlank()
-                        ) {
-                            Text("Use")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
+            FormSection(title = "Key") {
+                KeyStatus(uiState.keyFingerprint)
+                KeyPasteField(keyError = uiState.keyError, onImportKeyText = onImportKeyText)
+                LargeActionButton(
+                    text = "Import key file",
+                    icon = R.drawable.ic_upload_outlined,
+                    onClick = onImportKeyFile
                 )
-
-                Button(
-                    onClick = onImportKeyFile,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Icon(painter = painterResource(R.drawable.ic_upload_outlined), contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Import Key File")
-                }
                 Text(
                     text = "Accepts a raw 32-byte vpn.key, or its base64/hex export",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (!uiState.isNewProfile) {
+                LargeActionButton(
+                    text = "Delete profile",
+                    icon = R.drawable.ic_delete,
+                    onClick = onDeleteClick,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
                 )
             }
         }
@@ -298,16 +184,151 @@ fun EditProfileScreen(
 }
 
 @Composable
-private fun EditProfileCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceContainerHighest)
+private fun ProfileHeader(uiState: EditProfileUiState) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            content = content
+        ProfileBadge(profileId = uiState.profileId.orEmpty(), name = uiState.name, size = 104.dp)
+        Column {
+            Text(
+                text = uiState.name.ifBlank { "Your server" },
+                style = MaterialTheme.typography.headlineMediumEmphasized,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (uiState.serverAddress.isBlank()) {
+                    "Name it and add its address"
+                } else {
+                    "${uiState.serverAddress}:${uiState.port}"
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    DsvpnSection(title = title) {
+        Surface(
+            color = DsvpnDefaults.itemColor,
+            shape = MaterialTheme.shapes.largeIncreased,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        shape = MaterialTheme.shapes.large,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun KeyStatus(fingerprint: String?) {
+    val colors = MaterialTheme.colorScheme
+    val hasKey = fingerprint != null
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ShapedIcon(
+            icon = if (hasKey) R.drawable.ic_check else R.drawable.ic_key_outlined,
+            shape = if (hasKey) MaterialShapes.Cookie9Sided.toShape() else MaterialShapes.Pentagon.toShape(),
+            containerColor = if (hasKey) colors.primaryContainer else colors.errorContainer,
+            contentColor = if (hasKey) colors.onPrimaryContainer else colors.onErrorContainer
         )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (hasKey) "Key loaded" else "No key imported yet",
+                style = MaterialTheme.typography.titleMediumEmphasized
+            )
+            if (fingerprint != null) {
+                Text(
+                    text = "SHA256: $fingerprint",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyPasteField(keyError: String?, onImportKeyText: (String) -> Unit) {
+    var pastedKey by rememberSaveable { mutableStateOf("") }
+    OutlinedTextField(
+        value = pastedKey,
+        onValueChange = { pastedKey = it },
+        label = { Text("Paste key (base64 or hex)") },
+        isError = keyError != null,
+        supportingText = keyError?.let { { Text(it) } },
+        shape = MaterialTheme.shapes.large,
+        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+        trailingIcon = {
+            TextButton(
+                onClick = {
+                    onImportKeyText(pastedKey)
+                    pastedKey = ""
+                },
+                shapes = ButtonDefaults.shapes(),
+                enabled = pastedKey.isNotBlank()
+            ) {
+                Text("Use")
+            }
+        },
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LargeActionButton(
+    text: String,
+    icon: Int,
+    onClick: () -> Unit,
+    colors: ButtonColors = ButtonDefaults.filledTonalButtonColors()
+) {
+    val height = ButtonDefaults.MediumContainerHeight
+    FilledTonalButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapesFor(height),
+        colors = colors,
+        contentPadding = ButtonDefaults.contentPaddingFor(height),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = height)
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.iconSizeFor(height))
+        )
+        Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(height)))
+        Text(text = text, style = ButtonDefaults.textStyleFor(height))
     }
 }
