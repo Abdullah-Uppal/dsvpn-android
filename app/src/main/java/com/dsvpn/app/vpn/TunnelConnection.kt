@@ -308,7 +308,6 @@ class TunnelConnection(
     private fun runRxLoop(current: Session) {
         val fd = tunFd ?: return
         val tunOut = FileOutputStream(fd.fileDescriptor)
-        val input = current.socket.getInputStream()
 
         val sink = PacketCodec.PacketSink { buffer, offset, length ->
             val version = (buffer[offset].toInt() shr 4) and 0x0f
@@ -318,6 +317,9 @@ class TunnelConnection(
         }
 
         try {
+            // Throws if stop() has already closed the socket.
+            val input = current.socket.getInputStream()
+
             while (running.get() && !current.closed.get()) {
                 val codec = current.codec
                 if (codec.receiveCapacity <= 0) {

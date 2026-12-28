@@ -165,6 +165,22 @@ class AutoReconnectTest {
         assertTrue("socket left open", closed.await(5, TimeUnit.SECONDS))
     }
 
+    /** An uncaught exception on the tunnel thread would crash the whole test process. */
+    @Test
+    fun stopRightAfterConnectingDoesNotCrash() {
+        serve(completeHandshake = true)
+        val stopped = CountDownLatch(1)
+        callbacks.afterConnected = {
+            connection?.stop()
+            stopped.countDown()
+        }
+        start(autoReconnect = true)
+
+        assertTrue(stopped.await(10, TimeUnit.SECONDS))
+        Thread.sleep(500)
+        assertEquals(1, callbacks.connected.get())
+    }
+
     @Test
     fun stopDuringEstablishClosesTheTun() {
         serve(completeHandshake = true)
@@ -235,6 +251,9 @@ class AutoReconnectTest {
         @Volatile
         var beforeEstablish: () -> Unit = {}
 
+        @Volatile
+        var afterConnected: () -> Unit = {}
+
         val hasStopped: Boolean get() = stopped.isDone
 
         fun awaitStop(seconds: Long = 10): DisconnectInfo = stopped.get(seconds, TimeUnit.SECONDS)
@@ -249,6 +268,7 @@ class AutoReconnectTest {
         override fun onConnected() {
             connected.incrementAndGet()
             connectedTwice.countDown()
+            afterConnected()
         }
         override fun onReconnecting(attempt: Int, maxAttempts: Int?) {
             reconnecting.incrementAndGet()
