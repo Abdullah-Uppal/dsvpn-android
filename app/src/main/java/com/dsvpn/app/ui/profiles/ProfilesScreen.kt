@@ -38,7 +38,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsvpn.app.R
 import com.dsvpn.app.data.model.VpnProfile
-import com.dsvpn.app.data.model.VpnProtocol
 import com.dsvpn.app.ui.components.DsvpnBrandTopBar
 
 @Composable
@@ -73,7 +72,6 @@ fun ProfilesScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddProfile,
-                shape = RoundedCornerShape(16.dp),
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.border(
@@ -166,7 +164,9 @@ private fun ProfileListItem(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(profile.protocol.iconRes(filled = isActive)),
+                    painter = painterResource(
+                        if (isActive) R.drawable.ic_shield_lock_filled else R.drawable.ic_public_outlined
+                    ),
                     contentDescription = null,
                     tint = contentColor
                 )
@@ -178,18 +178,18 @@ private fun ProfileListItem(
                     color = contentColor
                 )
                 Text(
-                    text = profile.address,
+                    text = profile.endpoint,
                     style = MaterialTheme.typography.bodyMedium,
                     color = contentColor.copy(alpha = 0.85f)
                 )
             }
-            StatusColumn(isConnected = isConnected, protocolLabel = profile.protocol.label, contentColor = contentColor)
+            StatusColumn(isConnected = isConnected, contentColor = contentColor)
         }
     }
 }
 
 @Composable
-private fun RowScope.StatusColumn(isConnected: Boolean, protocolLabel: String, contentColor: Color) {
+private fun RowScope.StatusColumn(isConnected: Boolean, contentColor: Color) {
     Column(horizontalAlignment = Alignment.End) {
         if (isConnected) {
             Surface(
@@ -218,7 +218,7 @@ private fun RowScope.StatusColumn(isConnected: Boolean, protocolLabel: String, c
             }
         }
         Text(
-            text = protocolLabel,
+            text = "DSVPN",
             style = MaterialTheme.typography.labelSmall,
             color = contentColor.copy(alpha = 0.7f),
             fontWeight = FontWeight.Medium
@@ -226,9 +226,3 @@ private fun RowScope.StatusColumn(isConnected: Boolean, protocolLabel: String, c
     }
 }
 
-@DrawableRes
-private fun VpnProtocol.iconRes(filled: Boolean): Int = when (this) {
-    VpnProtocol.WIREGUARD -> if (filled) R.drawable.ic_public_filled else R.drawable.ic_public_outlined
-    VpnProtocol.OPENVPN -> if (filled) R.drawable.ic_dns_filled else R.drawable.ic_dns_outlined
-    VpnProtocol.IPSEC -> if (filled) R.drawable.ic_home_work_filled else R.drawable.ic_home_work_outlined
-}

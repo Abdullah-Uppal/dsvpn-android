@@ -1,3 +1,12 @@
 <resources>
     <string name="app_name">dsvpn</string>
+
+    <string name="vpn_notification_channel">VPN status</string>
+    <string name="vpn_status_connecting">Connecting…</string>
+    <string name="vpn_status_connected">Connected</string>
+    <string name="vpn_status_reconnecting">Reconnecting (attempt %1$d of %2$d)…</string>
+    <string name="vpn_status_disconnected">Disconnected</string>
+    <string name="vpn_action_disconnect">Disconnect</string>
+
+    <string name="vpn_permission_denied">VPN permission is required to connect.</string>
 </resources>

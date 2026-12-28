@@ -1,5 +1,7 @@
 package com.dsvpn.app.ui.editprofile
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -31,6 +34,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -54,12 +60,21 @@ fun EditProfileRoute(
 ) {
     LaunchedEffect(profileId) { viewModel.initialize(profileId) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::importKeyFile)
+    }
+
     EditProfileScreen(
         uiState = uiState,
         onNameChange = viewModel::onNameChange,
-        onAddressChange = viewModel::onAddressChange,
+        onAddressChange = viewModel::onServerAddressChange,
         onPortChange = viewModel::onPortChange,
-        onTunnelIpChange = viewModel::onTunnelIpChange,
+        onLocalTunIpChange = viewModel::onLocalTunIpChange,
+        onRemoteTunIpChange = viewModel::onRemoteTunIpChange,
+        onDnsServersChange = viewModel::onDnsServersChange,
+        onImportKeyText = viewModel::importKeyText,
+        onImportKeyFile = { filePicker.launch(arrayOf("*/*")) },
         onSaveClick = { onSaved(viewModel.save()) },
         onCloseClick = onClose,
         modifier = modifier
@@ -73,11 +88,16 @@ fun EditProfileScreen(
     onNameChange: (String) -> Unit,
     onAddressChange: (String) -> Unit,
     onPortChange: (String) -> Unit,
-    onTunnelIpChange: (String) -> Unit,
+    onLocalTunIpChange: (String) -> Unit,
+    onRemoteTunIpChange: (String) -> Unit,
+    onDnsServersChange: (String) -> Unit,
+    onImportKeyText: (String) -> Unit,
+    onImportKeyFile: () -> Unit,
     onSaveClick: () -> Unit,
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var pastedKey by rememberSaveable { mutableStateOf("") }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -100,8 +120,8 @@ fun EditProfileScreen(
     ) { padding ->
         Column(
             modifier = Modifier
-                .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .padding(padding)
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
@@ -121,7 +141,7 @@ fun EditProfileScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = uiState.address,
+                    value = uiState.serverAddress,
                     onValueChange = onAddressChange,
                     label = { Text("Server Address") },
                     singleLine = true,
@@ -139,9 +159,27 @@ fun EditProfileScreen(
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
-                        value = uiState.tunnelIp,
-                        onValueChange = onTunnelIpChange,
-                        label = { Text("Tunnel IP") },
+                        value = uiState.localTunIp,
+                        onValueChange = onLocalTunIpChange,
+                        label = { Text("Local Tunnel IP") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    OutlinedTextField(
+                        value = uiState.remoteTunIp,
+                        onValueChange = onRemoteTunIpChange,
+                        label = { Text("Peer Tunnel IP") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = uiState.dnsServers,
+                        onValueChange = onDnsServersChange,
+                        label = { Text("DNS Servers") },
                         singleLine = true,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f)
@@ -173,13 +211,21 @@ fun EditProfileScreen(
                         )
                     }
                     Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        color = if (uiState.hasKey) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer
+                        },
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "Loaded",
+                            text = if (uiState.hasKey) "Loaded" else "Missing",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = if (uiState.hasKey) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -190,7 +236,9 @@ fun EditProfileScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Text(
-                        text = "SHA256: 4a9e8b7c6d5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1",
+                        text = uiState.keyFingerprint
+                            ?.let { "SHA256: $it" }
+                            ?: "No key imported yet.",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
@@ -199,8 +247,31 @@ fun EditProfileScreen(
                             .padding(16.dp)
                     )
                 }
+
+                OutlinedTextField(
+                    value = pastedKey,
+                    onValueChange = { pastedKey = it },
+                    label = { Text("Paste key (base64 or hex)") },
+                    isError = uiState.keyError != null,
+                    supportingText = uiState.keyError?.let { { Text(it) } },
+                    shape = RoundedCornerShape(8.dp),
+                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                    trailingIcon = {
+                        TextButton(
+                            onClick = {
+                                onImportKeyText(pastedKey)
+                                pastedKey = ""
+                            },
+                            enabled = pastedKey.isNotBlank()
+                        ) {
+                            Text("Use")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Button(
-                    onClick = {},
+                    onClick = onImportKeyFile,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -212,40 +283,15 @@ fun EditProfileScreen(
                 ) {
                     Icon(painter = painterResource(R.drawable.ic_upload_outlined), contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Import New Key")
+                    Text("Import Key File")
                 }
                 Text(
-                    text = "Supports standard DSVPN key files (.key)",
+                    text = "Accepts a raw 32-byte vpn.key, or its base64/hex export",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceContainerHighest)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Advanced Options",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Icon(
-                        painter = painterResource(R.drawable.ic_expand_more_outlined),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }

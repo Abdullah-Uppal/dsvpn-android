@@ -83,8 +83,8 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .padding(padding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
@@ -149,11 +149,32 @@ fun SettingsScreen(
                     subtitle = uiState.appVersion
                 )
             }
+            SettingsGroup(title = "About") {
+                SettingsInfoItem(
+                    index = 0,
+                    count = 1,
+                    icon = R.drawable.ic_info_outlined,
+                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    title = "App Version",
+                    subtitle = uiState.appVersion
+                )
+            }
+            SettingsGroup(title = "About") {
+                SettingsInfoItem(
+                    index = 0,
+                    count = 1,
+                    icon = R.drawable.ic_info_outlined,
+                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    title = "App Version",
+                    subtitle = uiState.appVersion
+                )
+            }
         }
     }
 }
 
-/** A titled group of [SegmentedListItem]s, the M3 Expressive way to build a sectioned list. */
 @Composable
 private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
     Column {
@@ -219,10 +240,6 @@ private fun SettingsActionItem(
     }
 }
 
-/**
- * The theme picker item. Tapping it expands the row in place to reveal a connected button
- * group choice between theme options, avoiding a dedicated screen for a single 3-way setting.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettingsThemeItem(

@@ -1,23 +1,33 @@
 package com.dsvpn.app.data
 
+import android.content.Intent
 import com.dsvpn.app.data.model.ConnectionState
 import com.dsvpn.app.data.model.VpnProfile
+import com.dsvpn.app.vpn.DisconnectInfo
 import kotlinx.coroutines.flow.StateFlow
 
-/**
- * Source of truth for VPN profiles and the current connection state.
- * Backed by [FakeVpnRepository] for this scaffold; swap in a real
- * implementation (e.g. talking to a VpnService) without touching UI code.
- */
 interface VpnRepository {
     val profiles: StateFlow<List<VpnProfile>>
     val activeProfileId: StateFlow<String?>
     val connectionState: StateFlow<ConnectionState>
 
+    val lastDisconnect: StateFlow<DisconnectInfo?>
+
+    fun consentIntent(): Intent?
+
+    fun connect()
+    fun disconnect()
+
     suspend fun toggleConnection()
-    fun selectActiveProfile(id: String)
+
+    suspend fun selectActiveProfile(id: String)
     fun getProfile(id: String): VpnProfile?
-    fun upsertProfile(profile: VpnProfile)
-    fun deleteProfile(id: String)
+    suspend fun upsertProfile(profile: VpnProfile)
+    suspend fun deleteProfile(id: String)
     fun createProfileId(): String
+
+    suspend fun saveKey(profileId: String, psk: ByteArray): Boolean
+    suspend fun hasKey(profileId: String): Boolean
+
+    suspend fun keyFingerprint(profileId: String): String?
 }

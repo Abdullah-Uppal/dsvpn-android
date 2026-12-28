@@ -1,17 +1,26 @@
 package com.dsvpn.app.ui.editprofile
 
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.dsvpn.app.data.VpnRepository
 import com.dsvpn.app.data.model.VpnProfile
+import com.dsvpn.app.vpn.DsvpnConstants
+import com.dsvpn.app.vpn.crypto.Charm
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 @HiltViewModel
 class EditProfileViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val repository: VpnRepository
 ) : ViewModel() {
 
@@ -20,43 +29,118 @@ class EditProfileViewModel @Inject constructor(
 
     private var initialized = false
 
-    /** Loads the profile being edited (or resets to a blank form for a new one). Idempotent. */
+    private lateinit var workingProfileId: String
+
     fun initialize(profileId: String?) {
         if (initialized) return
         initialized = true
+
         val existing = profileId?.let { repository.getProfile(it) }
+        workingProfileId = existing?.id ?: repository.createProfileId()
+
         _uiState.value = if (existing != null) {
             EditProfileUiState(
                 profileId = existing.id,
                 name = existing.name,
-                address = existing.address,
-                port = existing.port.toString(),
-                tunnelIp = existing.tunnelIp,
-                protocol = existing.protocol,
+                serverAddress = existing.serverAddress,
+                port = existing.serverPort.toString(),
+                localTunIp = existing.localTunIp,
+                remoteTunIp = existing.remoteTunIp,
+                dnsServers = existing.dnsServers.joinToString(", "),
                 isNewProfile = false
             )
         } else {
             EditProfileUiState(isNewProfile = true)
         }
+
+        viewModelScope.launch { refreshFingerprint() }
     }
 
     fun onNameChange(value: String) = _uiState.update { it.copy(name = value) }
-    fun onAddressChange(value: String) = _uiState.update { it.copy(address = value) }
+    fun onServerAddressChange(value: String) = _uiState.update { it.copy(serverAddress = value) }
     fun onPortChange(value: String) = _uiState.update { it.copy(port = value.filter(Char::isDigit)) }
-    fun onTunnelIpChange(value: String) = _uiState.update { it.copy(tunnelIp = value) }
+    fun onLocalTunIpChange(value: String) = _uiState.update { it.copy(localTunIp = value) }
+    fun onRemoteTunIpChange(value: String) = _uiState.update { it.copy(remoteTunIp = value) }
+    fun onDnsServersChange(value: String) = _uiState.update { it.copy(dnsServers = value) }
 
-    /** Persists the edited profile and returns it so the caller can navigate back. */
+    fun importKeyText(text: String) {
+        val psk = parseKey(text)
+        if (psk == null) {
+            _uiState.update { it.copy(keyError = "Expected a 32-byte key: base64 or 64 hex characters.") }
+            return
+        }
+        storeKey(psk)
+    }
+
+    fun importKeyFile(uri: Uri) {
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+
+        if (bytes == null) {
+            _uiState.update { it.copy(keyError = "Couldn't read that file.") }
+            return
+        }
+
+        val psk = bytes.takeIf { it.size == DsvpnConstants.KEY_LEN }
+            ?: parseKey(bytes.decodeToString())
+
+        if (psk == null) {
+            _uiState.update {
+                it.copy(keyError = "Not a dsvpn key: expected 32 raw bytes, base64, or hex.")
+            }
+            return
+        }
+        storeKey(psk)
+    }
+
+    private fun storeKey(psk: ByteArray) {
+        viewModelScope.launch {
+            val saved = repository.saveKey(workingProfileId, psk)
+            Charm.memzero(psk)
+            if (saved) {
+                refreshFingerprint()
+            } else {
+                _uiState.update { it.copy(keyError = "Couldn't store the key.") }
+            }
+        }
+    }
+
+    private suspend fun refreshFingerprint() {
+        val fingerprint = repository.keyFingerprint(workingProfileId)
+        _uiState.update { it.copy(keyFingerprint = fingerprint, keyError = null) }
+    }
+
     fun save(): VpnProfile {
         val state = _uiState.value
         val profile = VpnProfile(
-            id = state.profileId ?: repository.createProfileId(),
+            id = workingProfileId,
             name = state.name.trim(),
-            address = state.address.trim(),
-            protocol = state.protocol,
-            port = state.port.toIntOrNull() ?: 443,
-            tunnelIp = state.tunnelIp.trim()
+            serverAddress = state.serverAddress.trim(),
+            serverPort = state.port.toIntOrNull()?.takeIf { it in 1..65535 }
+                ?: DsvpnConstants.DEFAULT_PORT,
+            localTunIp = state.localTunIp.trim().ifBlank { DsvpnConstants.DEFAULT_LOCAL_TUN_IP },
+            remoteTunIp = state.remoteTunIp.trim().ifBlank { DsvpnConstants.DEFAULT_REMOTE_TUN_IP },
+            dnsServers = state.dnsServers.split(",").map(String::trim).filter(String::isNotEmpty)
         )
-        repository.upsertProfile(profile)
+        viewModelScope.launch { repository.upsertProfile(profile) }
         return profile
     }
+
+    private fun parseKey(raw: String): ByteArray? {
+        val cleaned = raw.filterNot(Char::isWhitespace)
+        if (cleaned.isEmpty()) return null
+
+        if (cleaned.length == DsvpnConstants.KEY_LEN * 2 && cleaned.all { it.isHexDigit() }) {
+            return ByteArray(DsvpnConstants.KEY_LEN) {
+                cleaned.substring(it * 2, it * 2 + 2).toInt(16).toByte()
+            }
+        }
+
+        return runCatching { Base64.decode(cleaned, Base64.DEFAULT) }
+            .getOrNull()
+            ?.takeIf { it.size == DsvpnConstants.KEY_LEN }
+    }
+
+    private fun Char.isHexDigit() = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
 }

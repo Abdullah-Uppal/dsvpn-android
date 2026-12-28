@@ -1,0 +1,109 @@
+package com.dsvpn.app.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.dsvpn.app.vpn.DsvpnConstants
+import com.dsvpn.app.vpn.crypto.Charm
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.security.KeyStore
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+
+private val Context.pskDataStore: DataStore<Preferences> by preferencesDataStore(name = "psk")
+
+@Singleton
+class PskStore @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+
+    suspend fun save(profileId: String, psk: ByteArray): Boolean {
+        if (psk.size != DsvpnConstants.KEY_LEN) return false
+
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, wrappingKey()) }
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(psk)
+
+        val blob = ByteArray(1 + iv.size + ciphertext.size)
+        blob[0] = iv.size.toByte()
+        iv.copyInto(blob, 1)
+        ciphertext.copyInto(blob, 1 + iv.size)
+
+        context.pskDataStore.edit { it[key(profileId)] = blob.toBase64() }
+        return true
+    }
+
+    suspend fun load(profileId: String): ByteArray? {
+        val stored = context.pskDataStore.data.first()[key(profileId)] ?: return null
+        return runCatching {
+            val blob = stored.fromBase64()
+            val ivLength = blob[0].toInt()
+            val cipher = Cipher.getInstance(TRANSFORMATION).apply {
+                init(
+                    Cipher.DECRYPT_MODE,
+                    wrappingKey(),
+                    GCMParameterSpec(TAG_BITS, blob, 1, ivLength)
+                )
+            }
+            cipher.doFinal(blob, 1 + ivLength, blob.size - 1 - ivLength)
+        }.getOrNull()?.takeIf { it.size == DsvpnConstants.KEY_LEN }
+    }
+
+    suspend fun hasKey(profileId: String): Boolean =
+        context.pskDataStore.data.first().contains(key(profileId))
+
+    suspend fun delete(profileId: String) {
+        context.pskDataStore.edit { it.remove(key(profileId)) }
+    }
+
+    suspend fun fingerprint(profileId: String): String? = load(profileId)?.let { psk ->
+        val digest = MessageDigest.getInstance("SHA-256").digest(psk)
+        Charm.memzero(psk)
+        digest.take(8).joinToString(":") { "%02x".format(it) }
+    }
+
+    private fun wrappingKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
+        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                // Background reconnects must read the key while the device is locked.
+                .setUserAuthenticationRequired(false)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun key(profileId: String) = stringPreferencesKey("psk_$profileId")
+
+    private companion object {
+        const val PROVIDER = "AndroidKeyStore"
+        const val KEY_ALIAS = "dsvpn_psk_wrapping_key"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val TAG_BITS = 128
+
+        fun ByteArray.toBase64(): String = Base64.encodeToString(this, Base64.NO_WRAP)
+
+        fun String.fromBase64(): ByteArray = Base64.decode(this, Base64.NO_WRAP)
+    }
+}

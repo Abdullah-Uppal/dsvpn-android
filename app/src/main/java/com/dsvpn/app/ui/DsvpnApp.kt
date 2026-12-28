@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -24,7 +25,6 @@ import com.dsvpn.app.ui.home.HomeRoute
 import com.dsvpn.app.ui.profiles.ProfilesRoute
 import com.dsvpn.app.ui.settings.SettingsRoute
 
-/** Bottom-tab switches replace the whole stack, so they should snap instead of sliding. */
 private val NoTransitionMetadata =
     NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() } +
         NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
@@ -38,6 +38,7 @@ fun DsvpnApp() {
         currentDestination is DsvpnDestination.Settings
 
     Scaffold(
+        contentWindowInsets = WindowInsets(),
         bottomBar = {
             if (showBottomBar) {
                 DsvpnBottomBar(

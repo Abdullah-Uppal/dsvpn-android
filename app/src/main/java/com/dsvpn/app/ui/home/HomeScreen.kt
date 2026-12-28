@@ -1,5 +1,10 @@
 package com.dsvpn.app.ui.home
 
+import android.Manifest
+import android.app.Activity
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +28,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,9 +55,35 @@ fun HomeRoute(
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var consentDenied by rememberSaveable { mutableStateOf(false) }
+
+    val consentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            consentDenied = false
+            viewModel.onConsentGranted()
+        } else {
+            consentDenied = true
+        }
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     HomeScreen(
         uiState = uiState,
-        onConnectClick = viewModel::toggleConnection,
+        consentDenied = consentDenied,
+        onConnectClick = {
+            val consent = viewModel.consentIntent()
+            if (consent != null) consentLauncher.launch(consent) else viewModel.toggleConnection()
+        },
         onActiveProfileClick = onOpenActiveProfile,
         modifier = modifier
     )
@@ -57,6 +92,7 @@ fun HomeRoute(
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
+    consentDenied: Boolean,
     onConnectClick: () -> Unit,
     onActiveProfileClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -77,8 +113,26 @@ fun HomeScreen(
             Spacer(Modifier.height(40.dp))
             ConnectButton(
                 connectionState = uiState.connectionState,
+                enabled = uiState.canConnect || uiState.connectionState.isEngaged,
                 onClick = onConnectClick
             )
+
+            val notice = when {
+                consentDenied -> "VPN permission is required to connect."
+                uiState.activeProfile == null -> "Add a profile to get started."
+                !uiState.hasKey -> "This profile has no key yet. Import vpn.key to connect."
+                else -> uiState.failureMessage
+            }
+            if (notice != null) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                )
+            }
+
             Spacer(Modifier.height(40.dp))
             if (uiState.activeProfile != null) {
                 ActiveProfileCard(
@@ -96,6 +150,8 @@ private fun ConnectionStatusCard(connectionState: ConnectionState) {
         is ConnectionState.Disconnected -> "Disconnected" to "Your traffic is unencrypted"
         is ConnectionState.Connecting -> "Connecting…" to "Establishing a secure tunnel"
         is ConnectionState.Connected -> "Connected" to "Your traffic is encrypted"
+        is ConnectionState.Reconnecting ->
+            "Reconnecting…" to "Attempt ${connectionState.attempt} of ${connectionState.maxAttempts}"
     }
     val iconColor = if (connectionState is ConnectionState.Connected) {
         MaterialTheme.colorScheme.secondary
@@ -147,19 +203,21 @@ private fun ConnectionStatusCard(connectionState: ConnectionState) {
 @Composable
 private fun ConnectButton(
     connectionState: ConnectionState,
+    enabled: Boolean,
     onClick: () -> Unit
 ) {
     val isConnected = connectionState is ConnectionState.Connected
-    val isConnecting = connectionState is ConnectionState.Connecting
-    val containerColor = if (isConnected) {
-        MaterialTheme.colorScheme.secondary
-    } else {
-        MaterialTheme.colorScheme.primary
+    val isBusy = connectionState is ConnectionState.Connecting ||
+        connectionState is ConnectionState.Reconnecting
+    val containerColor = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHighest
+        isConnected -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.primary
     }
-    val contentColor = if (isConnected) {
-        MaterialTheme.colorScheme.onSecondary
-    } else {
-        MaterialTheme.colorScheme.onPrimary
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        isConnected -> MaterialTheme.colorScheme.onSecondary
+        else -> MaterialTheme.colorScheme.onPrimary
     }
 
     Box(
@@ -167,10 +225,10 @@ private fun ConnectButton(
             .size(192.dp)
             .clip(CircleShape)
             .background(containerColor, CircleShape)
-            .clickable(enabled = !isConnecting, onClick = onClick),
+            .clickable(enabled = enabled && connectionState !is ConnectionState.Connecting, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (isConnecting) {
+        if (isBusy) {
             LoadingIndicator(color = contentColor)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -235,7 +293,7 @@ private fun ActiveProfileCard(profile: VpnProfile, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = profile.address,
+                    text = profile.endpoint,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

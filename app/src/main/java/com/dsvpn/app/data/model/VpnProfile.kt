@@ -1,16 +1,22 @@
 package com.dsvpn.app.data.model
 
-enum class VpnProtocol(val label: String) {
-    WIREGUARD("WireGuard"),
-    OPENVPN("OpenVPN"),
-    IPSEC("IPSec")
-}
+import com.dsvpn.app.vpn.DsvpnConstants
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class VpnProfile(
     val id: String,
     val name: String,
-    val address: String,
-    val protocol: VpnProtocol,
-    val port: Int = 443,
-    val tunnelIp: String = "10.8.0.2"
-)
+    val serverAddress: String,
+    val serverPort: Int = DsvpnConstants.DEFAULT_PORT,
+    val localTunIp: String = DsvpnConstants.DEFAULT_LOCAL_TUN_IP,
+    val remoteTunIp: String = DsvpnConstants.DEFAULT_REMOTE_TUN_IP,
+    val dnsServers: List<String> = DEFAULT_DNS,
+    val mtu: Int = DsvpnConstants.DEFAULT_MTU
+) {
+    val endpoint: String get() = "$serverAddress:$serverPort"
+
+    companion object {
+        val DEFAULT_DNS = listOf("9.9.9.9", "149.112.112.112")
+    }
+}

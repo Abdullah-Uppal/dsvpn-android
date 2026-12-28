@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @HiltViewModel
 class ProfilesViewModel @Inject constructor(
@@ -33,6 +34,10 @@ class ProfilesViewModel @Inject constructor(
     )
 
     fun selectProfile(id: String) {
-        repository.selectActiveProfile(id)
+        viewModelScope.launch { repository.selectActiveProfile(id) }
+    }
+
+    fun deleteProfile(id: String) {
+        viewModelScope.launch { repository.deleteProfile(id) }
     }
 }
