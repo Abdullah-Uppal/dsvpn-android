@@ -8,6 +8,4 @@
     <string name="vpn_status_reconnecting_unlimited">Reconnecting (attempt %1$d)…</string>
     <string name="vpn_status_disconnected">Disconnected</string>
     <string name="vpn_action_disconnect">Disconnect</string>
-
-    <string name="vpn_permission_denied">VPN permission is required to connect.</string>
 </resources>

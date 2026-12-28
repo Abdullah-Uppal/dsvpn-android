@@ -1,9 +1,11 @@
 <!-- Android shows only the central 192dp circle of a 288dp splash icon, so the logo is sized to fit inside it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:width="288dp"
     android:height="288dp"
     android:viewportWidth="288"
-    android:viewportHeight="288">
+    android:viewportHeight="288"
+    tools:ignore="VectorRaster">
     <group
         android:scaleX="1.62"
         android:scaleY="1.62"
