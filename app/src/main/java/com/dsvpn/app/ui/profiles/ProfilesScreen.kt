@@ -75,6 +75,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsvpn.app.R
 import com.dsvpn.app.data.model.VpnProfile
+import com.dsvpn.app.ui.components.DeleteProfilesDialog
 import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.DsvpnPageTopBar
 import com.dsvpn.app.ui.components.ProfileBadge
@@ -160,6 +161,19 @@ fun ProfilesScreen(
 
     BackHandler(enabled = uiState.isSelectionMode, onBack = onBack)
 
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete) {
+        DeleteProfilesDialog(
+            names = uiState.profiles.filter { it.id in uiState.selectedProfileIds }.map { it.name },
+            willDisconnect = uiState.isEngaged && uiState.tunnelProfileId in uiState.selectedProfileIds,
+            onConfirm = {
+                confirmDelete = false
+                onDeleteSelected()
+            },
+            onDismiss = { confirmDelete = false }
+        )
+    }
+
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = DsvpnDefaults.pageColor,
@@ -185,7 +199,7 @@ fun ProfilesScreen(
                 onClick = onAddProfile,
                 expanded = fabExpanded,
                 modifier = Modifier.animateFloatingActionButton(
-                    visible = !uiState.isSelectionMode && expandedId == null,
+                    visible = !uiState.isSelectionMode && uiState.profiles.none { it.id == expandedId },
                     alignment = Alignment.BottomEnd
                 )
             )
@@ -240,7 +254,7 @@ fun ProfilesScreen(
                 visible = uiState.isSelectionMode,
                 selectedCount = uiState.selectedProfileIds.size,
                 onClear = onBack,
-                onDelete = onDeleteSelected,
+                onDelete = { confirmDelete = true },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = padding.calculateBottomPadding() + FloatingToolbarDefaults.ScreenOffset)

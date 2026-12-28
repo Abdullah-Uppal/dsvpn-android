@@ -13,8 +13,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -61,6 +64,10 @@ class EditProfileViewModel @Inject constructor(
     fun onPortChange(value: String) = _uiState.update { it.copy(port = value.filter(Char::isDigit)) }
     fun onLocalTunIpChange(value: String) = _uiState.update { it.copy(localTunIp = value) }
     fun onRemoteTunIpChange(value: String) = _uiState.update { it.copy(remoteTunIp = value) }
+    val isInUse: StateFlow<Boolean> = combine(repository.connectionState, _uiState) { connection, state ->
+        connection.isEngaged && connection.activeProfileId == state.profileId
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     fun onDnsServersChange(value: String) = _uiState.update { it.copy(dnsServers = value) }
 
     fun importKeyText(text: String) {

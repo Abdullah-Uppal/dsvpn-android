@@ -51,6 +51,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsvpn.app.R
 import com.dsvpn.app.data.model.VpnProfile
+import com.dsvpn.app.ui.components.DeleteProfilesDialog
 import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.DsvpnPageTopBar
 import com.dsvpn.app.ui.components.DsvpnSection
@@ -67,6 +68,7 @@ fun EditProfileRoute(
 ) {
     LaunchedEffect(profileId) { viewModel.initialize(profileId) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isInUse by viewModel.isInUse.collectAsStateWithLifecycle()
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importKeyFile)
@@ -74,6 +76,7 @@ fun EditProfileRoute(
 
     EditProfileScreen(
         uiState = uiState,
+        isInUse = isInUse,
         onNameChange = viewModel::onNameChange,
         onAddressChange = viewModel::onServerAddressChange,
         onPortChange = viewModel::onPortChange,
@@ -96,6 +99,7 @@ fun EditProfileRoute(
 @Composable
 fun EditProfileScreen(
     uiState: EditProfileUiState,
+    isInUse: Boolean,
     onNameChange: (String) -> Unit,
     onAddressChange: (String) -> Unit,
     onPortChange: (String) -> Unit,
@@ -109,6 +113,19 @@ fun EditProfileScreen(
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete) {
+        DeleteProfilesDialog(
+            names = listOf(uiState.name.ifBlank { "this profile" }),
+            willDisconnect = isInUse,
+            onConfirm = {
+                confirmDelete = false
+                onDeleteClick()
+            },
+            onDismiss = { confirmDelete = false }
+        )
+    }
+
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -172,7 +189,7 @@ fun EditProfileScreen(
                 LargeActionButton(
                     text = "Delete profile",
                     icon = R.drawable.ic_delete,
-                    onClick = onDeleteClick,
+                    onClick = { confirmDelete = true },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer

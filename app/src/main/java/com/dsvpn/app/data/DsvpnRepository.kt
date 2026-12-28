@@ -12,7 +12,9 @@ import com.dsvpn.app.vpn.TunnelState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 @Singleton
 class DsvpnRepository @Inject constructor(
@@ -52,7 +54,7 @@ class DsvpnRepository @Inject constructor(
 
     override suspend fun upsertProfile(profile: VpnProfile) = profileRepository.upsert(profile)
 
-    override suspend fun deleteProfile(id: String) {
+    override suspend fun deleteProfile(id: String) = withContext(NonCancellable) {
         if (connectionState.value.activeProfileId == id) disconnect()
         profileRepository.delete(id)
     }
