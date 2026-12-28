@@ -28,7 +28,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -44,22 +46,31 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private lateinit var networkMonitor: NetworkMonitor
+
+    /** Guards [connectJob] and [connection]. */
+    private val lock = Any()
+
     private var connectJob: Job? = null
     private var connection: TunnelConnection? = null
-    private var tunInterface: ParcelFileDescriptor? = null
     private var profile: VpnProfile? = null
 
     @Volatile
     private var autoReconnect = true
 
+    @Volatile
+    private var lastStartId = 0
+
     private val tearingDown = AtomicBoolean(false)
 
     override fun onCreate() {
         super.onCreate()
+        networkMonitor = NetworkMonitor(this).also { it.start() }
         scope.launch { userDataRepository.autoReconnectEnabled.collect { autoReconnect = it } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         when (intent?.action) {
             ACTION_DISCONNECT -> {
                 stopTunnel(DisconnectInfo.Code.STOPPED_BY_USER, "Stopped by user")
@@ -72,8 +83,11 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
     }
 
     private fun startTunnel(profileId: String?) {
-        if (connection != null || connectJob?.isActive == true) {
+        val alreadyRunning = synchronized(lock) { connection != null || connectJob?.isActive == true }
+        if (alreadyRunning) {
             Log.i(TAG, "already running")
+            // Every startForegroundService() call must be answered, or the system kills the app.
+            startForegroundNotification(tunnelState.connectionState.value, profile?.name)
             return
         }
         tearingDown.set(false)
@@ -83,7 +97,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         // Must run first: the system kills the service if this is delayed.
         startForegroundNotification(ConnectionState.Connecting, profileName = null)
 
-        connectJob = scope.launch { connect(profileId) }
+        synchronized(lock) { connectJob = scope.launch { connect(profileId) } }
     }
 
     private suspend fun connect(requestedProfileId: String?) {
@@ -105,26 +119,21 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             return
         }
 
-        // Resolve before the tun interface exists, or the lookup is routed into it.
-        val address = try {
-            InetAddress.getByName(profile.serverAddress)
-        } catch (error: Exception) {
-            stopTunnel(
-                DisconnectInfo.Code.TCP_CONNECT_FAILED,
-                "Couldn't resolve ${profile.serverAddress}: ${error.message}"
-            )
-            return
-        }
+        val job = currentCoroutineContext()
+        synchronized(lock) {
+            // The user may have cancelled while the profile and key were loading.
+            if (tearingDown.get() || !job.isActive) return
 
-        Log.i(TAG, "Connecting to ${profile.serverAddress} ($address):${profile.serverPort}")
-        connection = TunnelConnection(
-            serverAddress = address,
-            serverPort = profile.serverPort,
-            psk = psk,
-            profileId = profile.id,
-            autoReconnect = { autoReconnect },
-            callbacks = this
-        ).also { it.start() }
+            Log.i(TAG, "Connecting to ${profile.serverAddress}:${profile.serverPort}")
+            connection = TunnelConnection(
+                resolveServer = { InetAddress.getByName(profile.serverAddress) },
+                serverPort = profile.serverPort,
+                psk = psk,
+                profileId = profile.id,
+                autoReconnect = { autoReconnect },
+                callbacks = this
+            ).also { it.start() }
+        }
     }
 
     override fun protectSocket(socket: Socket): Boolean = protect(socket)
@@ -132,7 +141,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
     override fun onHandshakeSucceeded(): ParcelFileDescriptor? {
         val profile = profile ?: return null
         return try {
-            establishTunnel(profile).also { tunInterface = it }
+            establishTunnel(profile)
         } catch (error: Exception) {
             Log.e(TAG, "establish() failed", error)
             null
@@ -158,7 +167,9 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
                 }.onFailure { Log.w(TAG, "IPv6 setup skipped", it) }
             }
 
-        profile.dnsServers.filter { it.isNotBlank() }.forEach { builder.addDnsServer(it) }
+        // With no DNS server set, Android uses the underlying network's, outside the tunnel's protection.
+        profile.dnsServers.filter { it.isNotBlank() }.ifEmpty { VpnProfile.DEFAULT_DNS }
+            .forEach { builder.addDnsServer(it) }
 
         builder.setBlocking(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -176,12 +187,16 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         startForegroundNotification(ConnectionState.Connected(profile.id), profile.name)
     }
 
-    override fun onReconnecting(attempt: Int) {
+    override fun isOnline(): Boolean = networkMonitor.isOnline
+
+    override fun awaitOnline(timeoutMillis: Long) = networkMonitor.awaitOnline(timeoutMillis)
+
+    override fun onReconnecting(attempt: Int, maxAttempts: Int?) {
         val profile = profile ?: return
         val state = ConnectionState.Reconnecting(
             profileId = profile.id,
             attempt = attempt,
-            maxAttempts = DsvpnConstants.RECONNECT_ATTEMPTS
+            maxAttempts = maxAttempts
         )
         tunnelState.update(state)
         startForegroundNotification(state, profile.name)
@@ -190,26 +205,32 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
     override fun onStopped(info: DisconnectInfo) {
         if (!tearingDown.compareAndSet(false, true)) return
         Log.i(TAG, "tunnel stopped: ${info.code} — ${info.detail}")
-        tunnelState.recordStopped(info)
-        closeResources()
-        stopForegroundCompat()
-        stopSelf()
+        shutDown(info)
     }
 
     private fun stopTunnel(code: DisconnectInfo.Code, detail: String) {
         if (!tearingDown.compareAndSet(false, true)) return
         Log.i(TAG, "stopping: $code — $detail")
-        tunnelState.recordStopped(DisconnectInfo.of(code, detail, profile?.id))
-        closeResources()
-        stopForegroundCompat()
-        stopSelf()
+        shutDown(DisconnectInfo.of(code, detail, profile?.id))
     }
 
+    /** Records the stopped state last, because the user can reconnect as soon as it is visible. */
+    private fun shutDown(info: DisconnectInfo) {
+        closeResources()
+        stopForegroundCompat()
+        // Passing the id keeps the service alive if a newer start is already on its way.
+        stopSelf(lastStartId)
+        tunnelState.recordStopped(info)
+    }
+
+    /** Must run before the stopped state is recorded, or a late callback could overwrite it. */
     private fun closeResources() {
-        connection?.stop()
-        connection = null
-        runCatching { tunInterface?.close() }
-        tunInterface = null
+        val current = synchronized(lock) {
+            connectJob?.cancel()
+            connection.also { connection = null }
+        }
+        // Outside the lock: stop() waits for callbacks, which may need the lock themselves.
+        current?.stop()
     }
 
     override fun onRevoke() {
@@ -219,12 +240,14 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
     }
 
     override fun onDestroy() {
-        if (tearingDown.compareAndSet(false, true)) {
+        val wasRunning = tearingDown.compareAndSet(false, true)
+        closeResources()
+        if (wasRunning) {
             tunnelState.recordStopped(
                 DisconnectInfo.of(DisconnectInfo.Code.STOPPED_BY_USER, "Service destroyed", profile?.id)
             )
         }
-        closeResources()
+        networkMonitor.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -245,7 +268,11 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             ConnectionState.Connecting -> getString(R.string.vpn_status_connecting)
             is ConnectionState.Connected -> getString(R.string.vpn_status_connected)
             is ConnectionState.Reconnecting ->
-                getString(R.string.vpn_status_reconnecting, state.attempt, state.maxAttempts)
+                if (state.maxAttempts != null) {
+                    getString(R.string.vpn_status_reconnecting, state.attempt, state.maxAttempts)
+                } else {
+                    getString(R.string.vpn_status_reconnecting_unlimited, state.attempt)
+                }
 
             ConnectionState.Disconnected -> getString(R.string.vpn_status_disconnected)
         }

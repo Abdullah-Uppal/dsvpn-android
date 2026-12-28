@@ -251,7 +251,8 @@ private fun ConnectionStatus(connectionState: ConnectionState) {
         is ConnectionState.Connecting -> "Connecting…" to "Establishing the encrypted tunnel"
         is ConnectionState.Connected -> "Protected" to "Your traffic is encrypted to your server"
         is ConnectionState.Reconnecting ->
-            "Reconnecting…" to "Attempt ${connectionState.attempt} of ${connectionState.maxAttempts}"
+            "Reconnecting…" to "Attempt ${connectionState.attempt}" +
+                connectionState.maxAttempts?.let { " of $it" }.orEmpty()
     }
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()

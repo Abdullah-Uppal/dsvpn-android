@@ -8,7 +8,8 @@ sealed interface ConnectionState {
     data class Reconnecting(
         val profileId: String,
         val attempt: Int,
-        val maxAttempts: Int
+        /** Null when retries are unlimited. */
+        val maxAttempts: Int?
     ) : ConnectionState
 
     val activeProfileId: String?

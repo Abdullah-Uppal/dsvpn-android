@@ -129,6 +129,7 @@ class EditProfileViewModel @Inject constructor(
             localTunIp = state.localTunIp.trim().ifBlank { DsvpnConstants.DEFAULT_LOCAL_TUN_IP },
             remoteTunIp = state.remoteTunIp.trim().ifBlank { DsvpnConstants.DEFAULT_REMOTE_TUN_IP },
             dnsServers = state.dnsServers.split(",").map(String::trim).filter(String::isNotEmpty)
+                .ifEmpty { VpnProfile.DEFAULT_DNS }
         )
         viewModelScope.launch { repository.upsertProfile(profile) }
         return profile

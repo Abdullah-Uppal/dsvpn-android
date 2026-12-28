@@ -15,12 +15,13 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
 class TunnelConnection(
-    private val serverAddress: InetAddress,
+    private val resolveServer: () -> InetAddress,
     private val serverPort: Int,
     psk: ByteArray,
     private val profileId: String?,
     private val autoReconnect: () -> Boolean,
-    private val callbacks: Callbacks
+    private val callbacks: Callbacks,
+    private val maxInitialAttempts: Int = DsvpnConstants.RECONNECT_ATTEMPTS
 ) {
 
     interface Callbacks {
@@ -30,7 +31,13 @@ class TunnelConnection(
 
         fun onConnected()
 
-        fun onReconnecting(attempt: Int)
+        /** [maxAttempts] is null when retries are unlimited. */
+        fun onReconnecting(attempt: Int, maxAttempts: Int?)
+
+        fun isOnline(): Boolean
+
+        /** Blocks until a network is available or the timeout passes. */
+        fun awaitOnline(timeoutMillis: Long)
 
         fun onStopped(info: DisconnectInfo)
     }
@@ -47,7 +54,14 @@ class TunnelConnection(
 
     private val keyExchangeState = Handshake.deriveKeyExchangeState(psk)
 
+    /** Guards the resources below and every state callback against a concurrent stop(). */
+    private val lock = Any()
+
     private val running = AtomicBoolean(false)
+
+    private var serverAddress: InetAddress? = null
+
+    private var pendingSocket: Socket? = null
 
     @Volatile
     private var session: Session? = null
@@ -58,25 +72,18 @@ class TunnelConnection(
     private var supervisorThread: Thread? = null
     private var txThread: Thread? = null
 
-    @Volatile
-    private var rxThread: Thread? = null
-
-    @Volatile
-    private var stopRequested = false
-
     fun start() {
         check(running.compareAndSet(false, true)) { "already started" }
         supervisorThread = Thread(::supervise, "dsvpn-supervisor").apply { start() }
     }
 
+    /** Once this returns, no further callbacks run and the tun interface is closed. */
     fun stop() {
-        stopRequested = true
-        if (!running.compareAndSet(true, false)) return
-
-        session?.close()
-        runCatching { tunFd?.close() }
-        supervisorThread?.interrupt()
-        rxThread?.interrupt()
+        synchronized(lock) {
+            if (!running.compareAndSet(true, false)) return
+            closeResources()
+            supervisorThread?.interrupt()
+        }
     }
 
     private fun supervise() {
@@ -84,69 +91,82 @@ class TunnelConnection(
         var established = false
 
         while (running.get()) {
-            val outcome = runCatching { connectAndHandshake() }
-
-            outcome.onFailure { error ->
-                if (!running.get()) return@onFailure
-                Log.w(TAG, "connect failed (attempt ${attempt + 1})", error)
+            val outcome = runCatching { connectAndHandshake(established) }
+            if (!running.get()) {
+                outcome.getOrNull()?.close()
+                return
             }
 
-            if (!running.get()) break
-
-            if (outcome.isSuccess) {
-                val newSession = outcome.getOrThrow()
-
-                if (!established) {
-                    val fd = callbacks.onHandshakeSucceeded()
-                    if (fd == null) {
-                        newSession.close()
-                        finish(DisconnectInfo.Code.TCP_CONNECT_FAILED, "Couldn't establish the tun interface")
-                        return
-                    }
-                    tunFd = fd
-                    established = true
-                    startTxThread(fd)
-                }
-
+            outcome.onSuccess { newSession ->
+                if (!activate(newSession)) return
+                established = true
                 attempt = 0
-                session = newSession
-                callbacks.onConnected()
 
                 runRxLoop(newSession)
                 newSession.close()
                 if (session === newSession) session = null
-
-                if (!running.get()) break
+            }.onFailure { error ->
+                Log.w(TAG, "connect failed (attempt ${attempt + 1})", error)
             }
+
+            if (!running.get()) return
 
             if (!autoReconnect()) {
                 finishWithoutRetry(established, outcome.exceptionOrNull())
                 return
             }
 
-            attempt++
-            if (attempt > DsvpnConstants.RECONNECT_ATTEMPTS) {
-                finish(
-                    DisconnectInfo.Code.RECONNECT_EXHAUSTED,
-                    "Gave up after ${DsvpnConstants.RECONNECT_ATTEMPTS} attempts"
-                )
+            // Failing while offline says nothing about the server, so it is not counted.
+            if (callbacks.isOnline()) attempt++
+
+            // Giving up closes the tun interface and lets traffic out unprotected, so an
+            // established tunnel keeps retrying until the user disconnects.
+            val limit = if (established) null else maxInitialAttempts
+            if (limit != null && attempt > limit) {
+                finish(DisconnectInfo.Code.RECONNECT_EXHAUSTED, "Gave up after $limit attempts")
                 return
             }
 
-            val delaySeconds = minOf(attempt - 1, 3)
-            callbacks.onReconnecting(attempt)
-            if (delaySeconds > 0) {
-                try {
-                    Thread.sleep(delaySeconds * 1000L)
-                } catch (_: InterruptedException) {
-                    break
-                }
+            synchronized(lock) {
+                if (!running.get()) return
+                callbacks.onReconnecting(attempt.coerceAtLeast(1), limit)
+            }
+
+            try {
+                Thread.sleep((attempt - 1).coerceIn(0, 3) * 1000L)
+                callbacks.awaitOnline(OFFLINE_RETRY_MS)
+            } catch (_: InterruptedException) {
+                return
             }
         }
+    }
 
-        if (stopRequested) {
-            finish(DisconnectInfo.Code.STOPPED_BY_USER, "Stopped")
+    /** Holds the lock throughout, so stop() runs either before the tunnel exists or after it can be closed. */
+    private fun activate(newSession: Session): Boolean = synchronized(lock) {
+        if (!running.get()) {
+            newSession.close()
+            return false
         }
+        session = newSession
+
+        if (tunFd == null) {
+            val fd = callbacks.onHandshakeSucceeded()
+            if (fd == null) {
+                finish(DisconnectInfo.Code.TCP_CONNECT_FAILED, "Couldn't establish the tun interface")
+                return false
+            }
+            tunFd = fd
+            startTxThread(fd)
+        }
+
+        callbacks.onConnected()
+        return true
+    }
+
+    private fun closeResources() {
+        runCatching { pendingSocket?.close() }
+        session?.close()
+        runCatching { tunFd?.close() }
     }
 
     private fun finishWithoutRetry(established: Boolean, error: Throwable?) {
@@ -159,14 +179,24 @@ class TunnelConnection(
     }
 
     private fun finish(code: DisconnectInfo.Code, detail: String) {
-        running.set(false)
-        session?.close()
-        callbacks.onStopped(DisconnectInfo.of(code, detail, profileId))
+        synchronized(lock) {
+            if (!running.compareAndSet(true, false)) return
+            closeResources()
+            callbacks.onStopped(DisconnectInfo.of(code, detail, profileId))
+        }
     }
 
-    private fun connectAndHandshake(): Session {
+    private fun connectAndHandshake(established: Boolean): Session {
+        // Once the tun interface is up a lookup would be routed into it, so reuse the last address.
+        val address = serverAddress?.takeIf { established } ?: resolveServer().also { serverAddress = it }
+
         val socket = Socket()
         try {
+            synchronized(lock) {
+                if (!running.get()) throw IOException("Stopped")
+                pendingSocket = socket
+            }
+
             // Binding creates the file descriptor that protect() needs.
             socket.bind(InetSocketAddress(0))
 
@@ -176,7 +206,7 @@ class TunnelConnection(
             }
             socket.tcpNoDelay = true
             socket.keepAlive = true
-            socket.connect(InetSocketAddress(serverAddress, serverPort), DsvpnConstants.TIMEOUT_MS)
+            socket.connect(InetSocketAddress(address, serverPort), DsvpnConstants.TIMEOUT_MS)
             socket.soTimeout = DsvpnConstants.TIMEOUT_MS
 
             val state = keyExchangeState.copyOf()
@@ -195,11 +225,13 @@ class TunnelConnection(
             val sessionStates = Handshake.deriveSessionStates(state)
             socket.soTimeout = 0
 
-            Log.i(TAG, "Handshake succeeded with $serverAddress:$serverPort")
+            Log.i(TAG, "Handshake succeeded with $address:$serverPort")
             return Session(socket, out, PacketCodec(sessionStates.tx, sessionStates.rx))
         } catch (error: Throwable) {
             runCatching { socket.close() }
             throw error
+        } finally {
+            synchronized(lock) { pendingSocket = null }
         }
     }
 
@@ -235,7 +267,6 @@ class TunnelConnection(
     }
 
     private fun runRxLoop(current: Session) {
-        rxThread = Thread.currentThread()
         val fd = tunFd ?: return
         val tunOut = FileOutputStream(fd.fileDescriptor)
         val input = current.socket.getInputStream()
@@ -271,12 +302,12 @@ class TunnelConnection(
             // Interrupted by stop().
         } catch (error: IOException) {
             if (running.get() && !current.closed.get()) Log.w(TAG, "rx failed", error)
-        } finally {
-            rxThread = null
         }
     }
 
     private companion object {
         const val TAG = "DsvpnTunnel"
+
+        const val OFFLINE_RETRY_MS = 30_000L
     }
 }
