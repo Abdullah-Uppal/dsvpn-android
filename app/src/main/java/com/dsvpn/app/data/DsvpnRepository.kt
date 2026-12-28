@@ -13,6 +13,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
@@ -66,7 +67,7 @@ class DsvpnRepository @Inject constructor(
     override suspend fun saveKey(profileId: String, psk: ByteArray): Boolean =
         pskStore.save(profileId, psk)
 
-    override suspend fun hasKey(profileId: String): Boolean = pskStore.hasKey(profileId)
+    override fun hasKey(profileId: String): Flow<Boolean> = pskStore.hasKey(profileId)
 
     override suspend fun keyFingerprint(profileId: String): String? =
         pskStore.fingerprint(profileId)

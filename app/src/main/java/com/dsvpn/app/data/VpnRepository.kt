@@ -4,6 +4,7 @@ import android.content.Intent
 import com.dsvpn.app.data.model.ConnectionState
 import com.dsvpn.app.data.model.VpnProfile
 import com.dsvpn.app.vpn.DisconnectInfo
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 interface VpnRepository {
@@ -28,7 +29,7 @@ interface VpnRepository {
     fun createProfileId(): String
 
     suspend fun saveKey(profileId: String, psk: ByteArray): Boolean
-    suspend fun hasKey(profileId: String): Boolean
+    fun hasKey(profileId: String): Flow<Boolean>
 
     suspend fun keyFingerprint(profileId: String): String?
 }

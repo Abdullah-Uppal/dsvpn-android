@@ -24,7 +24,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 private val Context.pskDataStore: DataStore<Preferences> by preferencesDataStore(name = "psk")
 
@@ -80,8 +83,8 @@ class PskStore @Inject constructor(
         }.getOrNull()?.takeIf { it.size == DsvpnConstants.KEY_LEN }
     }
 
-    suspend fun hasKey(profileId: String): Boolean =
-        context.pskDataStore.data.first().contains(key(profileId))
+    fun hasKey(profileId: String): Flow<Boolean> =
+        context.pskDataStore.data.map { it.contains(key(profileId)) }.distinctUntilChanged()
 
     suspend fun delete(profileId: String) {
         context.pskDataStore.edit { it.remove(key(profileId)) }

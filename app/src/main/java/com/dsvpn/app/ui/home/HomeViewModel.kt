@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.dsvpn.app.data.VpnRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -18,12 +21,13 @@ class HomeViewModel @Inject constructor(
     private val repository: VpnRepository
 ) : ViewModel() {
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val hasKey = combine(
         repository.activeProfileId,
-        repository.profiles,
         repository.connectionState
-    ) { id, _, state -> state.activeProfileId ?: id }
-        .map { id -> id != null && repository.hasKey(id) }
+    ) { id, state -> state.activeProfileId ?: id }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(false) else repository.hasKey(id) }
 
     val uiState: StateFlow<HomeUiState> = combine(
         repository.connectionState,
