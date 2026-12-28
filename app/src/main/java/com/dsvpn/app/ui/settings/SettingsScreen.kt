@@ -107,7 +107,7 @@ fun SettingsScreen(
             DsvpnSection(title = "Connection") {
                 SettingsSwitchItem(
                     index = 0,
-                    count = 3,
+                    count = 2,
                     icon = { ShapedIcon(R.drawable.ic_autorenew_outlined) },
                     title = "Auto-reconnect",
                     subtitle = "Automatically reconnect if connection drops",
@@ -115,28 +115,8 @@ fun SettingsScreen(
                     onCheckedChange = onAutoReconnectChange
                 )
                 SegmentedListItem(
-                    onClick = {},
-                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
-                    colors = DsvpnDefaults.itemColors(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    leadingContent = {
-                        ShapedIcon(
-                            icon = R.drawable.ic_dns_outlined,
-                            shape = MaterialShapes.Clover4Leaf.toShape(),
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    },
-                    supportingContent = { Text(uiState.dnsServer) },
-                    trailingContent = {
-                        Icon(painterResource(R.drawable.ic_chevron_right_outlined), contentDescription = null)
-                    }
-                ) {
-                    Text("DNS Settings")
-                }
-                SegmentedListItem(
                     onClick = onOpenVpnSettings,
-                    shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
                     colors = DsvpnDefaults.itemColors(),
                     verticalAlignment = Alignment.CenterVertically,
                     leadingContent = {

@@ -1,10 +1,11 @@
 package com.dsvpn.app.ui.settings
 
+import com.dsvpn.app.BuildConfig
+
 data class SettingsUiState(
     val autoReconnectEnabled: Boolean = true,
-    val dnsServer: String = "Cloudflare (1.1.1.1)",
     val theme: String = ThemeOptions.SYSTEM_DEFAULT,
-    val appVersion: String = "v1.2.4 (Build 1042)"
+    val appVersion: String = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
 )
 
 object ThemeOptions {
