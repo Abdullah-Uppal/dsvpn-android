@@ -92,10 +92,11 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         }
         tearingDown.set(false)
         tunnelState.clearDisconnect()
-        tunnelState.update(ConnectionState.Connecting)
+        val connecting = ConnectionState.Connecting(profileId ?: profileRepository.activeProfileId.value)
+        tunnelState.update(connecting)
 
         // Must run first: the system kills the service if this is delayed.
-        startForegroundNotification(ConnectionState.Connecting, profileName = null)
+        startForegroundNotification(connecting, profileName = null)
 
         synchronized(lock) { connectJob = scope.launch { connect(profileId) } }
     }
@@ -111,7 +112,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             return
         }
         this.profile = profile
-        startForegroundNotification(ConnectionState.Connecting, profile.name)
+        startForegroundNotification(ConnectionState.Connecting(profile.id), profile.name)
 
         val psk = pskStore.load(profile.id)
         if (psk == null) {
@@ -124,6 +125,8 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             // The user may have cancelled while the profile and key were loading.
             if (tearingDown.get() || !job.isActive) return
 
+            // An always-on start may not have known the profile yet.
+            tunnelState.update(ConnectionState.Connecting(profile.id))
             Log.i(TAG, "Connecting to ${profile.serverAddress}:${profile.serverPort}")
             connection = TunnelConnection(
                 resolveServer = { InetAddress.getByName(profile.serverAddress) },
@@ -265,7 +268,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         }
 
         val text = when (state) {
-            ConnectionState.Connecting -> getString(R.string.vpn_status_connecting)
+            is ConnectionState.Connecting -> getString(R.string.vpn_status_connecting)
             is ConnectionState.Connected -> getString(R.string.vpn_status_connected)
             is ConnectionState.Reconnecting ->
                 if (state.maxAttempts != null) {

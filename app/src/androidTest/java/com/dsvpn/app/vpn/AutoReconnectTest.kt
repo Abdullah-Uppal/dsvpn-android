@@ -105,6 +105,24 @@ class AutoReconnectTest {
     }
 
     @Test
+    fun on_wrongKeyIsReportedAsAKeyProblem() {
+        serve(completeHandshake = false)
+        start(autoReconnect = true)
+
+        assertEquals(DisconnectInfo.Code.HANDSHAKE_FAILED, callbacks.awaitStop(20).code)
+        assertEquals(0, callbacks.connected.get())
+    }
+
+    @Test
+    fun on_serverThatDropsEverySessionIsNotHammered() {
+        serve(completeHandshake = true)
+        start(autoReconnect = true)
+
+        Thread.sleep(5_000)
+        assertTrue("connected ${accepted.get()} times in 5 s", accepted.get() in 2..4)
+    }
+
+    @Test
     fun stopDuringLookupNeverConnects() {
         serve(completeHandshake = true)
         val lookingUp = CountDownLatch(1)
@@ -219,7 +237,7 @@ class AutoReconnectTest {
 
         val hasStopped: Boolean get() = stopped.isDone
 
-        fun awaitStop(): DisconnectInfo = stopped.get(10, TimeUnit.SECONDS)
+        fun awaitStop(seconds: Long = 10): DisconnectInfo = stopped.get(seconds, TimeUnit.SECONDS)
 
         override fun protectSocket(socket: Socket) = true
         override fun onHandshakeSucceeded(): ParcelFileDescriptor {

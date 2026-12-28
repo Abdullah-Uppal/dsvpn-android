@@ -13,6 +13,7 @@ data class DisconnectInfo(
     enum class Code {
         TCP_CONNECT_FAILED,
         HANDSHAKE_FAILED,
+        TUNNEL_SETUP_FAILED,
         DECRYPT_FAILED,
         RECONNECT_EXHAUSTED,
         CONNECTION_LOST,
@@ -26,6 +27,7 @@ data class DisconnectInfo(
         get() = when (code) {
             Code.TCP_CONNECT_FAILED -> "Couldn't reach the server."
             Code.HANDSHAKE_FAILED -> "Couldn't complete the secure handshake. Check the key."
+            Code.TUNNEL_SETUP_FAILED -> "Couldn't set up the VPN. Check the tunnel IP and DNS servers."
             Code.DECRYPT_FAILED -> "Connection became corrupted and was closed."
             Code.RECONNECT_EXHAUSTED -> "All reconnection attempts failed."
             Code.CONNECTION_LOST -> "The connection dropped. Auto-reconnect is off."

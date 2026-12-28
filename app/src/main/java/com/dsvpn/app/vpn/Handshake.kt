@@ -2,7 +2,7 @@ package com.dsvpn.app.vpn
 
 import com.dsvpn.app.vpn.crypto.Charm
 
-class HandshakeException(message: String) : Exception(message)
+class HandshakeException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Ported from `client_key_exchange` in upstream `src/vpn.c`; integers are little-endian. */
 object Handshake {

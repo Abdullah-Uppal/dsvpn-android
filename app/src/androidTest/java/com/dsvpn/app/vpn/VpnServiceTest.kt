@@ -6,7 +6,6 @@ import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
-import com.dsvpn.app.data.ProfileRepository
 import com.dsvpn.app.data.VpnRepository
 import com.dsvpn.app.data.model.ConnectionState
 import com.dsvpn.app.data.model.VpnProfile
@@ -39,12 +38,12 @@ class VpnServiceTest {
     @Inject
     lateinit var repository: VpnRepository
 
-    @Inject
-    lateinit var profileRepository: ProfileRepository
-
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val connectivity = instrumentation.targetContext
         .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    @Volatile
+    private var answerHandshakes = true
+
     private val psk = ByteArray(32) { it.toByte() }
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
 
@@ -110,12 +109,23 @@ class VpnServiceTest {
         }
     }
 
+    @Test
+    fun deletingAProfileWhileConnectingStopsTheVpn() = runBlocking {
+        answerHandshakes = false
+        prepareProfile("127.0.0.1")
+        repository.connect()
+        withTimeout(5_000) {
+            repository.connectionState.first { it == ConnectionState.Connecting(PROFILE_ID) }
+        }
+        repository.deleteProfile(PROFILE_ID)
+        awaitDisconnected()
+        awaitNoVpn()
+    }
+
     private suspend fun prepareProfile(
         address: String,
         dnsServers: List<String> = VpnProfile.DEFAULT_DNS
     ) {
-        // Profiles written before the stored list has loaded are overwritten by it.
-        profileRepository.awaitLoaded()
         repository.upsertProfile(
             VpnProfile(PROFILE_ID, "test", address, server.localPort, dnsServers = dnsServers)
         )
@@ -153,6 +163,7 @@ class VpnServiceTest {
                             val input = DataInputStream(it.getInputStream())
                             val pkt1 = ByteArray(DsvpnConstants.PKT1_LEN)
                             input.readFully(pkt1)
+                            if (!answerHandshakes) input.read()
                             val state = Handshake.deriveKeyExchangeState(psk)
                             Charm.hash(state, pkt1, 0, 40)
                             val pkt2 = ByteArray(DsvpnConstants.PKT2_LEN)

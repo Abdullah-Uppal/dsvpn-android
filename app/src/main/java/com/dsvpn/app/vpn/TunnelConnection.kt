@@ -1,6 +1,9 @@
 package com.dsvpn.app.vpn
 
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import java.io.DataInputStream
 import java.io.EOFException
@@ -12,6 +15,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class TunnelConnection(
@@ -89,6 +93,7 @@ class TunnelConnection(
     private fun supervise() {
         var attempt = 0
         var established = false
+        var handshakeFailures = 0
 
         while (running.get()) {
             val outcome = runCatching { connectAndHandshake(established) }
@@ -100,9 +105,11 @@ class TunnelConnection(
             outcome.onSuccess { newSession ->
                 if (!activate(newSession)) return
                 established = true
-                attempt = 0
 
+                val startedAt = SystemClock.elapsedRealtime()
                 runRxLoop(newSession)
+                // A server that keeps dropping new sessions must not be hammered without a delay.
+                if (SystemClock.elapsedRealtime() - startedAt >= STABLE_SESSION_MS) attempt = 0
                 newSession.close()
                 if (session === newSession) session = null
             }.onFailure { error ->
@@ -114,6 +121,15 @@ class TunnelConnection(
             if (!autoReconnect()) {
                 finishWithoutRetry(established, outcome.exceptionOrNull())
                 return
+            }
+
+            if (!established) {
+                val error = outcome.exceptionOrNull()
+                if (error is HandshakeException) handshakeFailures++ else handshakeFailures = 0
+                if (handshakeFailures >= MAX_HANDSHAKE_FAILURES) {
+                    finish(DisconnectInfo.Code.HANDSHAKE_FAILED, "Handshake kept failing: ${error?.message}")
+                    return
+                }
             }
 
             // Failing while offline says nothing about the server, so it is not counted.
@@ -133,7 +149,7 @@ class TunnelConnection(
             }
 
             try {
-                Thread.sleep((attempt - 1).coerceIn(0, 3) * 1000L)
+                Thread.sleep(attempt.coerceIn(1, 3) * 1000L)
                 callbacks.awaitOnline(OFFLINE_RETRY_MS)
             } catch (_: InterruptedException) {
                 return
@@ -152,7 +168,7 @@ class TunnelConnection(
         if (tunFd == null) {
             val fd = callbacks.onHandshakeSucceeded()
             if (fd == null) {
-                finish(DisconnectInfo.Code.TCP_CONNECT_FAILED, "Couldn't establish the tun interface")
+                finish(DisconnectInfo.Code.TUNNEL_SETUP_FAILED, "Couldn't establish the tun interface")
                 return false
             }
             tunFd = fd
@@ -172,7 +188,7 @@ class TunnelConnection(
     private fun finishWithoutRetry(established: Boolean, error: Throwable?) {
         val code = when {
             established -> DisconnectInfo.Code.CONNECTION_LOST
-            error is HandshakeException || error is EOFException -> DisconnectInfo.Code.HANDSHAKE_FAILED
+            error is HandshakeException -> DisconnectInfo.Code.HANDSHAKE_FAILED
             else -> DisconnectInfo.Code.TCP_CONNECT_FAILED
         }
         finish(code, "Auto-reconnect is off: ${error?.message ?: "session ended"}")
@@ -205,7 +221,7 @@ class TunnelConnection(
                 throw IOException("VpnService.protect() failed")
             }
             socket.tcpNoDelay = true
-            socket.keepAlive = true
+            detectDeadPeers(socket)
             socket.connect(InetSocketAddress(address, serverPort), DsvpnConstants.TIMEOUT_MS)
             socket.soTimeout = DsvpnConstants.TIMEOUT_MS
 
@@ -216,7 +232,13 @@ class TunnelConnection(
             out.flush()
 
             val pkt2 = ByteArray(DsvpnConstants.PKT2_LEN)
-            DataInputStream(socket.getInputStream()).readFully(pkt2)
+            try {
+                DataInputStream(socket.getInputStream()).readFully(pkt2)
+            } catch (error: EOFException) {
+                throw HandshakeException("Server closed the connection during the handshake", error)
+            } catch (error: SocketException) {
+                throw HandshakeException("Connection reset during the handshake", error)
+            }
 
             if (!Handshake.verifyPkt2(state, pkt2)) {
                 throw HandshakeException("Server response failed verification (wrong key?)")
@@ -232,6 +254,23 @@ class TunnelConnection(
             throw error
         } finally {
             synchronized(lock) { pendingSocket = null }
+        }
+    }
+
+    /** Without this, a server that vanishes silently goes unnoticed for 15 minutes or more. */
+    private fun detectDeadPeers(socket: Socket) {
+        socket.keepAlive = true
+        try {
+            // The duplicate descriptor shares the socket's options.
+            ParcelFileDescriptor.fromSocket(socket).use {
+                val fd = it.fileDescriptor
+                Os.setsockoptInt(fd, OsConstants.IPPROTO_TCP, OsConstants.TCP_USER_TIMEOUT, UNACKED_TIMEOUT_MS)
+                Os.setsockoptInt(fd, OsConstants.IPPROTO_TCP, TCP_KEEPIDLE, KEEPALIVE_IDLE_SECONDS)
+                Os.setsockoptInt(fd, OsConstants.IPPROTO_TCP, TCP_KEEPINTVL, KEEPALIVE_INTERVAL_SECONDS)
+                Os.setsockoptInt(fd, OsConstants.IPPROTO_TCP, TCP_KEEPCNT, KEEPALIVE_PROBES)
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "couldn't set the dead peer timeouts", error)
         }
     }
 
@@ -309,5 +348,20 @@ class TunnelConnection(
         const val TAG = "DsvpnTunnel"
 
         const val OFFLINE_RETRY_MS = 30_000L
+
+        const val STABLE_SESSION_MS = 30_000L
+
+        /** The server drops a client with the wrong key without saying why. */
+        const val MAX_HANDSHAKE_FAILURES = 5
+
+        const val UNACKED_TIMEOUT_MS = 30_000
+        const val KEEPALIVE_IDLE_SECONDS = 60
+        const val KEEPALIVE_INTERVAL_SECONDS = 10
+        const val KEEPALIVE_PROBES = 3
+
+        // Linux values from <netinet/tcp.h>; OsConstants does not expose them.
+        const val TCP_KEEPIDLE = 4
+        const val TCP_KEEPINTVL = 5
+        const val TCP_KEEPCNT = 6
     }
 }

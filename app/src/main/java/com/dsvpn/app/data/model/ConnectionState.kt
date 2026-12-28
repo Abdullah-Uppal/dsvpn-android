@@ -2,7 +2,7 @@ package com.dsvpn.app.data.model
 
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
-    data object Connecting : ConnectionState
+    data class Connecting(val profileId: String?) : ConnectionState
     data class Connected(val profileId: String) : ConnectionState
 
     data class Reconnecting(
@@ -14,9 +14,10 @@ sealed interface ConnectionState {
 
     val activeProfileId: String?
         get() = when (this) {
+            is Connecting -> profileId
             is Connected -> profileId
             is Reconnecting -> profileId
-            else -> null
+            Disconnected -> null
         }
 
     val isEngaged: Boolean get() = this !is Disconnected
