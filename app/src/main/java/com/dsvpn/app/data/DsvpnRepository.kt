@@ -48,6 +48,8 @@ class DsvpnRepository @Inject constructor(
         if (connectionState.value.isEngaged) disconnect() else connect()
     }
 
+    override suspend fun awaitProfilesLoaded() = profileRepository.awaitLoaded()
+
     override suspend fun selectActiveProfile(id: String) = profileRepository.setActive(id)
 
     override fun getProfile(id: String): VpnProfile? = profileRepository.getProfile(id)

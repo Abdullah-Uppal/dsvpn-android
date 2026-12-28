@@ -40,6 +40,7 @@ class ProfileRepository @Inject constructor(
 
     private val hydration = scope.launch { hydrate() }
 
+    /** Changes made before the stored profiles load would be overwritten by them, or overwrite them. */
     suspend fun awaitLoaded() = hydration.join()
 
     private suspend fun hydrate() {
@@ -57,6 +58,7 @@ class ProfileRepository @Inject constructor(
     fun createProfileId(): String = UUID.randomUUID().toString()
 
     suspend fun upsert(profile: VpnProfile) {
+        awaitLoaded()
         val updated = _profiles.value.toMutableList()
         val index = updated.indexOfFirst { it.id == profile.id }
         if (index >= 0) updated[index] = profile else updated += profile
@@ -64,6 +66,7 @@ class ProfileRepository @Inject constructor(
     }
 
     suspend fun delete(id: String) {
+        awaitLoaded()
         val updated = _profiles.value.filterNot { it.id == id }
         val active = _activeProfileId.value.takeIf { it != id } ?: updated.firstOrNull()?.id
         persist(updated, active)
@@ -71,6 +74,7 @@ class ProfileRepository @Inject constructor(
     }
 
     suspend fun setActive(id: String) {
+        awaitLoaded()
         if (_profiles.value.none { it.id == id }) return
         persist(_profiles.value, id)
     }

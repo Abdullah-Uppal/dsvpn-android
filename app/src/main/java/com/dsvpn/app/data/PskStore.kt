@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -12,8 +13,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.dsvpn.app.vpn.DsvpnConstants
 import com.dsvpn.app.vpn.crypto.Charm
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -32,6 +36,23 @@ class PskStore @Inject constructor(
     suspend fun save(profileId: String, psk: ByteArray): Boolean {
         if (psk.size != DsvpnConstants.KEY_LEN) return false
 
+        return try {
+            val blob = encrypt(psk)
+            context.pskDataStore.edit { it[key(profileId)] = blob.toBase64() }
+            true
+        } catch (error: GeneralSecurityException) {
+            Log.e(TAG, "couldn't encrypt the key", error)
+            false
+        } catch (error: ProviderException) {
+            Log.e(TAG, "the Android Keystore failed", error)
+            false
+        } catch (error: IOException) {
+            Log.e(TAG, "couldn't write the key", error)
+            false
+        }
+    }
+
+    private fun encrypt(psk: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, wrappingKey()) }
         val iv = cipher.iv
         val ciphertext = cipher.doFinal(psk)
@@ -40,9 +61,7 @@ class PskStore @Inject constructor(
         blob[0] = iv.size.toByte()
         iv.copyInto(blob, 1)
         ciphertext.copyInto(blob, 1 + iv.size)
-
-        context.pskDataStore.edit { it[key(profileId)] = blob.toBase64() }
-        return true
+        return blob
     }
 
     suspend fun load(profileId: String): ByteArray? {
@@ -69,9 +88,7 @@ class PskStore @Inject constructor(
     }
 
     suspend fun fingerprint(profileId: String): String? = load(profileId)?.let { psk ->
-        val digest = MessageDigest.getInstance("SHA-256").digest(psk)
-        Charm.memzero(psk)
-        digest.take(8).joinToString(":") { "%02x".format(it) }
+        fingerprintOf(psk).also { Charm.memzero(psk) }
     }
 
     private fun wrappingKey(): SecretKey {
@@ -96,14 +113,19 @@ class PskStore @Inject constructor(
 
     private fun key(profileId: String) = stringPreferencesKey("psk_$profileId")
 
-    private companion object {
-        const val PROVIDER = "AndroidKeyStore"
-        const val KEY_ALIAS = "dsvpn_psk_wrapping_key"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val TAG_BITS = 128
+    companion object {
+        fun fingerprintOf(psk: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(psk)
+                .take(8).joinToString(":") { "%02x".format(it) }
 
-        fun ByteArray.toBase64(): String = Base64.encodeToString(this, Base64.NO_WRAP)
+        private const val TAG = "PskStore"
+        private const val PROVIDER = "AndroidKeyStore"
+        private const val KEY_ALIAS = "dsvpn_psk_wrapping_key"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val TAG_BITS = 128
 
-        fun String.fromBase64(): ByteArray = Base64.decode(this, Base64.NO_WRAP)
+        private fun ByteArray.toBase64(): String = Base64.encodeToString(this, Base64.NO_WRAP)
+
+        private fun String.fromBase64(): ByteArray = Base64.decode(this, Base64.NO_WRAP)
     }
 }

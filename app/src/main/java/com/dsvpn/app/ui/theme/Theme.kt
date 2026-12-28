@@ -114,6 +114,13 @@ private val DarkColorScheme = darkColorScheme(
     onTertiaryFixedVariant = md_theme_fixed_onTertiaryFixedVariant,
 )
 
+@Composable
+fun isDarkTheme(themeConfig: String): Boolean = when (themeConfig) {
+    "Light" -> false
+    "Dark" -> true
+    else -> isSystemInDarkTheme()
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DsvpnTheme(
@@ -121,11 +128,7 @@ fun DsvpnTheme(
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val darkTheme = when (themeConfig) {
-        "Light" -> false
-        "Dark" -> true
-        else -> isSystemInDarkTheme()
-    }
+    val darkTheme = isDarkTheme(themeConfig)
 
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {

@@ -20,6 +20,7 @@ interface VpnRepository {
 
     suspend fun toggleConnection()
 
+    suspend fun awaitProfilesLoaded()
     suspend fun selectActiveProfile(id: String)
     fun getProfile(id: String): VpnProfile?
     suspend fun upsertProfile(profile: VpnProfile)

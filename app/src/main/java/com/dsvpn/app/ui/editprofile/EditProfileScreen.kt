@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsvpn.app.R
-import com.dsvpn.app.data.model.VpnProfile
 import com.dsvpn.app.ui.components.DeleteProfilesDialog
 import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.DsvpnPageTopBar
@@ -62,7 +62,7 @@ import com.dsvpn.app.ui.components.topBarBlur
 @Composable
 fun EditProfileRoute(
     profileId: String?,
-    onSaved: (VpnProfile) -> Unit,
+    onSaved: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: EditProfileViewModel = hiltViewModel()
@@ -70,6 +70,8 @@ fun EditProfileRoute(
     LaunchedEffect(profileId) { viewModel.initialize(profileId) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isInUse by viewModel.isInUse.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.isSaved) { if (uiState.isSaved) onSaved() }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importKeyFile)
@@ -86,7 +88,7 @@ fun EditProfileRoute(
         onDnsServersChange = viewModel::onDnsServersChange,
         onImportKeyText = viewModel::importKeyText,
         onImportKeyFile = { filePicker.launch(arrayOf("*/*")) },
-        onSaveClick = { onSaved(viewModel.save()) },
+        onSaveClick = viewModel::save,
         onDeleteClick = {
             viewModel.delete()
             onClose()
@@ -164,13 +166,13 @@ fun EditProfileScreen(
             FormSection(title = "Server") {
                 ProfileField(uiState.name, onNameChange, "Profile name")
                 ProfileField(uiState.serverAddress, onAddressChange, "Server address", KeyboardType.Uri)
-                ProfileField(uiState.port, onPortChange, "Port", KeyboardType.Number)
+                ProfileField(uiState.port, onPortChange, "Port", KeyboardType.Number, uiState.portError)
             }
 
             FormSection(title = "Tunnel") {
-                ProfileField(uiState.localTunIp, onLocalTunIpChange, "Local tunnel IP")
-                ProfileField(uiState.remoteTunIp, onRemoteTunIpChange, "Peer tunnel IP")
-                ProfileField(uiState.dnsServers, onDnsServersChange, "DNS servers")
+                ProfileField(uiState.localTunIp, onLocalTunIpChange, "Local tunnel IP", error = uiState.localTunIpError)
+                ProfileField(uiState.remoteTunIp, onRemoteTunIpChange, "Peer tunnel IP", error = uiState.remoteTunIpError)
+                ProfileField(uiState.dnsServers, onDnsServersChange, "DNS servers", error = uiState.dnsServersError)
             }
 
             FormSection(title = "Key") {
@@ -253,12 +255,15 @@ private fun ProfileField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
-    keyboardType: KeyboardType = KeyboardType.Text
+    keyboardType: KeyboardType = KeyboardType.Text,
+    error: String? = null
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
         singleLine = true,
         shape = MaterialTheme.shapes.large,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
@@ -300,13 +305,16 @@ private fun KeyStatus(fingerprint: String?) {
 
 @Composable
 private fun KeyPasteField(keyError: String?, onImportKeyText: (String) -> Unit) {
-    var pastedKey by rememberSaveable { mutableStateOf("") }
+    // Not saveable: saved state would hand the raw key to the system.
+    var pastedKey by remember { mutableStateOf("") }
     OutlinedTextField(
         value = pastedKey,
         onValueChange = { pastedKey = it },
         label = { Text("Paste key (base64 or hex)") },
         isError = keyError != null,
         supportingText = keyError?.let { { Text(it) } },
+        // Stops the keyboard from learning or suggesting the key.
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
         shape = MaterialTheme.shapes.large,
         textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
         trailingIcon = {
