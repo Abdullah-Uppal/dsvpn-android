@@ -24,13 +24,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,7 +43,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -67,7 +64,6 @@ import com.dsvpn.app.ui.components.topBarBlur
 @Composable
 fun EditProfileRoute(
     profileId: String?,
-    onOpenVpnApps: () -> Unit,
     isCurrentScreen: Boolean,
     onSaved: (needsReconnect: Boolean) -> Unit,
     onClose: () -> Unit,
@@ -82,7 +78,17 @@ fun EditProfileRoute(
 
     val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsStateWithLifecycle()
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
-    // This screen is still shown while it slides away under the app list, which handles back itself.
+    var choosingApps by rememberSaveable { mutableStateOf(false) }
+    if (choosingApps) {
+        VpnAppsSheet(
+            selected = uiState.vpnApps.selected,
+            apps = uiState.installedApps,
+            onAppSelectedChange = viewModel::onAppSelectedChange,
+            onDismiss = { choosingApps = false }
+        )
+    }
+
+    // Not while this screen slides away, or it would catch a back gesture meant for the next one.
     BackHandler(enabled = isCurrentScreen && hasUnsavedChanges) { confirmDiscard = true }
     if (confirmDiscard) {
         ConfirmDialog(
@@ -111,7 +117,11 @@ fun EditProfileRoute(
         onLocalTunIpChange = viewModel::onLocalTunIpChange,
         onRemoteTunIpChange = viewModel::onRemoteTunIpChange,
         onDnsServersChange = viewModel::onDnsServersChange,
-        onOpenVpnApps = onOpenVpnApps,
+        onOnlySelectedAppsChange = {
+            viewModel.onOnlySelectedAppsChange(it)
+            choosingApps = it
+        },
+        onChooseApps = { choosingApps = true },
         onImportKeyText = viewModel::importKeyText,
         onImportKeyFile = { filePicker.launch(arrayOf("*/*")) },
         onSaveClick = viewModel::save,
@@ -135,7 +145,8 @@ fun EditProfileScreen(
     onLocalTunIpChange: (String) -> Unit,
     onRemoteTunIpChange: (String) -> Unit,
     onDnsServersChange: (String) -> Unit,
-    onOpenVpnApps: () -> Unit,
+    onOnlySelectedAppsChange: (Boolean) -> Unit,
+    onChooseApps: () -> Unit,
     onImportKeyText: (String) -> Unit,
     onImportKeyFile: () -> Unit,
     onSaveClick: () -> Unit,
@@ -196,30 +207,11 @@ fun EditProfileScreen(
                 ProfileField(uiState.port, onPortChange, "Port", KeyboardType.Number, uiState.portError)
             }
 
-            DsvpnSection(title = "Apps") {
-                SegmentedListItem(
-                    onClick = onOpenVpnApps,
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                    colors = DsvpnDefaults.itemColors(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    leadingContent = { ShapedIcon(R.drawable.ic_apps) },
-                    supportingContent = {
-                        Text(
-                            text = uiState.vpnAppsError ?: uiState.vpnAppsSummary,
-                            color = if (uiState.vpnAppsError != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                Color.Unspecified
-                            }
-                        )
-                    },
-                    trailingContent = {
-                        Icon(painterResource(R.drawable.ic_chevron_right_outlined), contentDescription = null)
-                    }
-                ) {
-                    Text("Apps using the VPN")
-                }
-            }
+            VpnAppsSection(
+                uiState = uiState,
+                onOnlySelectedChange = onOnlySelectedAppsChange,
+                onChooseApps = onChooseApps
+            )
 
             FormSection(title = "Tunnel") {
                 ProfileField(uiState.localTunIp, onLocalTunIpChange, "Local tunnel IP", error = uiState.localTunIpError)

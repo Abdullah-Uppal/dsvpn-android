@@ -46,16 +46,15 @@ data class EditProfileUiState(
     }
 
     /** Selected apps can be uninstalled, and those do not count. */
-    val selectedAppNames: List<String>? =
-        installedApps?.filter { it.packageName in vpnApps.selected }?.map { it.label }
+    val selectedApps: List<InstalledApp>? = installedApps?.filter { it.packageName in vpnApps.selected }
 
     val vpnAppsError: String? = "Select at least one app".takeIf {
-        vpnApps.onlySelected && (vpnApps.selected.isEmpty() || selectedAppNames?.isEmpty() == true)
+        vpnApps.onlySelected && (vpnApps.selected.isEmpty() || selectedApps?.isEmpty() == true)
     }
 
     val vpnAppsSummary: String
         get() {
-            val names = selectedAppNames.orEmpty()
+            val names = selectedApps.orEmpty().map { it.label }
             return when {
                 !vpnApps.onlySelected -> "All apps"
                 names.isEmpty() -> "Only selected apps"
