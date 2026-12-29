@@ -28,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dsvpn.app.R
 import kotlin.math.roundToInt
@@ -67,7 +68,8 @@ fun DsvpnBrandTopBar(
         title = {
             DsvpnWordmark()
         },
-        actions = { TopBarActions(actions) },
+        // Icon buttons already have 4 dp of touch area around them.
+        actions = { TopBarActions(endPadding = 8.dp, content = actions) },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
             scrolledContainerColor = Color.Transparent,
@@ -103,7 +105,7 @@ fun DsvpnPageTopBar(
                 Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
             }
         },
-        actions = { TopBarActions(actions) },
+        actions = { TopBarActions(content = actions) },
         colors = pageTopBarColors(),
         scrollBehavior = scrollBehavior,
         modifier = modifier
@@ -111,9 +113,9 @@ fun DsvpnPageTopBar(
 }
 
 @Composable
-private fun TopBarActions(content: @Composable RowScope.() -> Unit) {
+private fun TopBarActions(endPadding: Dp = 12.dp, content: @Composable RowScope.() -> Unit) {
     Row(
-        modifier = Modifier.padding(end = 12.dp),
+        modifier = Modifier.padding(end = endPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         content = content
