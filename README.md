@@ -26,7 +26,7 @@
 - **Keys stay on the phone:** encrypted with the Android Keystore.
 - **Material 3 Expressive** design, with light and dark themes.
 
-Requires Android 8.0 or newer.
+Requires Android 8.0 or newer. Download the APK from [Releases](https://github.com/Abdullah-Uppal/dsvpn-android/releases).
 
 ## Set up
 
@@ -76,6 +76,17 @@ To run the tests, connect a device or start an emulator. They replace the app's 
 ./gradlew connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.notClass=com.dsvpn.app.vpn.TunnelEndToEndTest
 ```
+
+## Releasing
+
+Pushing a version tag builds, signs and publishes a release:
+
+```sh
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+The [workflow](.github/workflows/release.yml) needs two repository secrets: `KEYSTORE_BASE64` (the signing keystore, base64-encoded) and `KEYSTORE_PASSWORD`. Add `KEY_PASSWORD` if the key has a different password.
 
 ## Credits
 

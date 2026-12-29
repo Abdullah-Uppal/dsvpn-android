@@ -6,6 +6,18 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+// The release workflow sets this from the git tag.
+val releaseVersion = providers.gradleProperty("releaseVersion").getOrElse("1.0.0")
+
+/** 1.2.3 becomes 10203, so every newer version gets a higher code. */
+fun versionCodeOf(version: String): Int {
+    val parts = version.split(".").mapNotNull { it.toIntOrNull() }
+    require(parts.size == 3 && version == parts.joinToString(".") && parts.drop(1).all { it < 100 }) {
+        "Expected a version like 1.2.3, with the last two numbers below 100, but got $version"
+    }
+    return parts[0] * 10_000 + parts[1] * 100 + parts[2]
+}
+
 android {
     namespace = "com.dsvpn.app"
     ndkVersion = "28.2.13676358"
@@ -19,8 +31,8 @@ android {
         applicationId = "com.dsvpn.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = versionCodeOf(releaseVersion)
+        versionName = releaseVersion
 
         testInstrumentationRunner = "com.dsvpn.app.HiltTestRunner"
 
