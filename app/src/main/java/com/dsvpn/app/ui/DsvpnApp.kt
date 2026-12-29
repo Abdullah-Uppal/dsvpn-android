@@ -1,5 +1,7 @@
 package com.dsvpn.app.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -23,6 +25,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import com.dsvpn.app.navigation.DsvpnDestination
@@ -44,6 +47,10 @@ fun DsvpnApp() {
         slideOutHorizontally(slideSpec) { -it / 4 } + fadeOut(fadeSpec)
     val pop = slideInHorizontally(slideSpec) { -it / 4 } + fadeIn(fadeSpec) togetherWith
         slideOutHorizontally(slideSpec) { it / 2 } + fadeOut(fadeSpec)
+    // Going back before a push settles reuses the push's spec, so take the direction from the screens.
+    val slide: AnimatedContentTransitionScope<Scene<NavKey>>.() -> ContentTransform = {
+        if (targetState.previousEntries.size < initialState.previousEntries.size) pop else push
+    }
 
     Scaffold(
         containerColor = DsvpnDefaults.pageColor,
@@ -60,9 +67,9 @@ fun DsvpnApp() {
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator()
                 ),
-                transitionSpec = { push },
-                popTransitionSpec = { pop },
-                predictivePopTransitionSpec = { pop },
+                transitionSpec = slide,
+                popTransitionSpec = slide,
+                predictivePopTransitionSpec = { slide() },
                 entryProvider = entryProvider {
                     entry<DsvpnDestination.Home> {
                         WithBadgeTransition {
