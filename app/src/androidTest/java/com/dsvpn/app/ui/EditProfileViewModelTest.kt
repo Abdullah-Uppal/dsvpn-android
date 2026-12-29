@@ -4,8 +4,11 @@ import android.net.Uri
 import android.util.Base64
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dsvpn.app.data.InstalledApp
+import com.dsvpn.app.data.InstalledApps
 import com.dsvpn.app.data.PskStore
 import com.dsvpn.app.data.VpnRepository
+import com.dsvpn.app.data.model.VpnApps
 import com.dsvpn.app.data.model.VpnProfile
 import com.dsvpn.app.ui.editprofile.EditProfileUiState
 import com.dsvpn.app.ui.editprofile.EditProfileViewModel
@@ -15,9 +18,11 @@ import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,6 +91,65 @@ class EditProfileViewModelTest {
     }
 
     @Test
+    fun selectedAppsAreKeptOnlyWhenSaved() = runBlocking {
+        val viewModel = open()
+        onMain {
+            viewModel.onOnlySelectedAppsChange(true)
+            viewModel.onAppSelectedChange("a", true)
+            viewModel.onAppSelectedChange(REAL_APP, true)
+            viewModel.onAppSelectedChange("a", false)
+        }
+        assertEquals(VpnApps(), repository.getProfile(PROFILE_ID)?.vpnApps)
+
+        onMain { viewModel.save() }
+        withTimeout(5_000) { viewModel.uiState.first { it.isSaved } }
+        assertEquals(VpnApps(onlySelected = true, setOf(REAL_APP)), repository.getProfile(PROFILE_ID)?.vpnApps)
+    }
+
+    @Test
+    fun noticesUnsavedChangesUntilTheyAreUndone() = runBlocking {
+        val viewModel = open()
+        val collecting = viewModel.hasUnsavedChanges.launchIn(this)
+        suspend fun awaitUnsaved(expected: Boolean) =
+            withTimeout(3_000) { viewModel.hasUnsavedChanges.first { it == expected } }
+
+        awaitUnsaved(false)
+        onMain { viewModel.onAppSelectedChange(REAL_APP, true) }
+        awaitUnsaved(true)
+        onMain { viewModel.onAppSelectedChange(REAL_APP, false) }
+        awaitUnsaved(false)
+        onMain { viewModel.importKeyText(newKey.base64()) }
+        awaitUnsaved(true)
+        collecting.cancel()
+    }
+
+    @Test
+    fun onlySelectedAppsNeedsAnInstalledApp() {
+        val apps = listOf("a", "b", "c", "d").map { InstalledApp(it, it.uppercase()) }
+        fun state(vararg selected: String) = EditProfileUiState(
+            name = "test",
+            serverAddress = "example.com",
+            vpnApps = VpnApps(onlySelected = true, selected.toSet()),
+            installedApps = apps
+        )
+        assertFalse(state().isSaveEnabled)
+        assertFalse(state("uninstalled").isSaveEnabled)
+        assertTrue(state("a").isSaveEnabled)
+        assertTrue(state().copy(vpnApps = VpnApps()).isSaveEnabled)
+
+        assertEquals("All apps", state().copy(vpnApps = VpnApps()).vpnAppsSummary)
+        assertEquals("A", state("a", "uninstalled").vpnAppsSummary)
+        assertEquals("A and B", state("a", "b").vpnAppsSummary)
+        assertEquals("A, B and 2 more", state("a", "b", "c", "d").vpnAppsSummary)
+    }
+
+    @Test
+    fun profilesStoredBeforeAppSelectionStillLoad() {
+        val stored = """{"id":"1","name":"old","serverAddress":"example.com"}"""
+        assertEquals(VpnApps(), Json.decodeFromString<VpnProfile>(stored).vpnApps)
+    }
+
+    @Test
     fun keyFilesAreAcceptedAndOversizedOnesRejected() = runBlocking {
         val viewModel = open()
         val file = File(context.cacheDir, "test.key")
@@ -127,7 +191,7 @@ class EditProfileViewModelTest {
     }
 
     private suspend fun open(): EditProfileViewModel {
-        val viewModel = EditProfileViewModel(context, repository)
+        val viewModel = EditProfileViewModel(context, repository, InstalledApps(context))
         onMain {
             store.put("test", viewModel)
             viewModel.initialize(PROFILE_ID)
@@ -142,5 +206,6 @@ class EditProfileViewModelTest {
 
     private companion object {
         const val PROFILE_ID = "edit-profile-test"
+        const val REAL_APP = "com.android.settings"
     }
 }

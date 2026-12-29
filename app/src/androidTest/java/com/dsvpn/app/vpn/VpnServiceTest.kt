@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dsvpn.app.data.VpnRepository
 import com.dsvpn.app.data.model.ConnectionState
+import com.dsvpn.app.data.model.VpnApps
 import com.dsvpn.app.data.model.VpnProfile
 import com.dsvpn.app.vpn.crypto.Charm
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -21,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -44,6 +46,7 @@ class VpnServiceTest {
     @Volatile
     private var answerHandshakes = true
 
+    private val ownPackage = instrumentation.targetContext.packageName
     private val psk = ByteArray(32) { it.toByte() }
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
 
@@ -122,12 +125,58 @@ class VpnServiceTest {
         awaitNoVpn()
     }
 
+    @Test
+    fun reconnectAppliesProfileChanges() = runBlocking {
+        prepareProfile("127.0.0.1")
+        repository.connect()
+        awaitConnected()
+        val profile = checkNotNull(repository.getProfile(PROFILE_ID))
+        repository.upsertProfile(profile.copy(vpnApps = VpnApps(onlySelected = true, setOf(OTHER_APP))))
+        repository.reconnect()
+        assertEquals(ConnectionState.Connected(PROFILE_ID, onlySelectedApps = true), awaitConnected())
+    }
+
+    @Test
+    fun onlySelectedAppsUseTheVpn() = runBlocking {
+        assertEquals("setting off", false to true, connectWith(onlySelected = false, OTHER_APP))
+        assertEquals("other app selected", true to false, connectWith(onlySelected = true, OTHER_APP))
+        assertEquals("this app selected", true to true, connectWith(onlySelected = true, ownPackage))
+    }
+
+    @Test
+    fun withNoUsableSelectionEveryAppUsesTheVpn() = runBlocking {
+        assertEquals("none selected", false to true, connectWith(onlySelected = true))
+        assertEquals("uninstalled app", false to true, connectWith(onlySelected = true, MISSING_APP))
+    }
+
+    /** Connects, and returns whether the VPN is reported as limited and whether this app uses it. */
+    private suspend fun connectWith(onlySelected: Boolean, vararg apps: String): Pair<Boolean, Boolean> {
+        prepareProfile("127.0.0.1", vpnApps = VpnApps(onlySelected, apps.toSet()))
+        repository.connect()
+        val state = awaitConnected() as ConnectionState.Connected
+        // Android moves this app to the VPN shortly after it connects, if at all.
+        val usesVpn = withTimeoutOrNull(5_000) {
+            while (!isOnVpn()) delay(50)
+            true
+        } ?: false
+        repository.disconnect()
+        awaitDisconnected()
+        awaitNoVpn()
+        return state.onlySelectedApps to usesVpn
+    }
+
+    private fun isOnVpn(): Boolean = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+
     private suspend fun prepareProfile(
         address: String,
-        dnsServers: List<String> = VpnProfile.DEFAULT_DNS
+        dnsServers: List<String> = VpnProfile.DEFAULT_DNS,
+        vpnApps: VpnApps = VpnApps()
     ) {
         repository.upsertProfile(
-            VpnProfile(PROFILE_ID, "test", address, server.localPort, dnsServers = dnsServers)
+            VpnProfile(
+                PROFILE_ID, "test", address, server.localPort, dnsServers = dnsServers, vpnApps = vpnApps
+            )
         )
         repository.selectActiveProfile(PROFILE_ID)
         repository.saveKey(PROFILE_ID, psk.copyOf())
@@ -180,5 +229,7 @@ class VpnServiceTest {
 
     private companion object {
         const val PROFILE_ID = "vpn-service-test"
+        const val OTHER_APP = "com.android.settings"
+        const val MISSING_APP = "com.example.not.installed"
     }
 }

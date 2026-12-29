@@ -15,6 +15,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -33,7 +34,10 @@ class DsvpnRepository @Inject constructor(
     override fun consentIntent(): Intent? = VpnService.prepare(context)
 
     override fun connect() {
-        val profileId = activeProfileId.value ?: return
+        connect(activeProfileId.value ?: return)
+    }
+
+    private fun connect(profileId: String) {
         ContextCompat.startForegroundService(
             context,
             DsvpnVpnService.connectIntent(context, profileId)
@@ -43,6 +47,14 @@ class DsvpnRepository @Inject constructor(
     override fun disconnect() {
         if (!connectionState.value.isEngaged) return
         context.startService(DsvpnVpnService.disconnectIntent(context))
+    }
+
+    // Leaving the screen halfway must not leave the VPN off.
+    override suspend fun reconnect() = withContext(NonCancellable) {
+        val profileId = connectionState.value.activeProfileId ?: return@withContext
+        disconnect()
+        connectionState.first { !it.isEngaged }
+        connect(profileId)
     }
 
     override suspend fun toggleConnection() {

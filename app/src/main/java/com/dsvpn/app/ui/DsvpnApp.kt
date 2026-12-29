@@ -17,8 +17,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreProvider
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -33,6 +40,7 @@ import com.dsvpn.app.ui.components.BadgeTransition
 import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.LocalBadgeTransition
 import com.dsvpn.app.ui.editprofile.EditProfileRoute
+import com.dsvpn.app.ui.editprofile.VpnAppsRoute
 import com.dsvpn.app.ui.home.HomeRoute
 import com.dsvpn.app.ui.profiles.ProfilesRoute
 import com.dsvpn.app.ui.settings.SettingsRoute
@@ -41,6 +49,8 @@ import com.dsvpn.app.ui.settings.SettingsRoute
 @Composable
 fun DsvpnApp() {
     val backStack = rememberNavBackStack(DsvpnDestination.Home)
+    var needsReconnect by rememberSaveable { mutableStateOf(false) }
+    val viewModelStores = rememberViewModelStoreProvider()
     val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val push = slideInHorizontally(slideSpec) { it / 2 } + fadeIn(fadeSpec) togetherWith
@@ -65,7 +75,7 @@ fun DsvpnApp() {
                     .padding(innerPadding),
                 entryDecorators = listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
-                    rememberViewModelStoreNavEntryDecorator()
+                    rememberViewModelStoreNavEntryDecorator(viewModelStores)
                 ),
                 transitionSpec = slide,
                 popTransitionSpec = slide,
@@ -82,6 +92,8 @@ fun DsvpnApp() {
                     entry<DsvpnDestination.Profiles> {
                         WithBadgeTransition {
                             ProfilesRoute(
+                                needsReconnect = needsReconnect,
+                                onReconnectOffered = { needsReconnect = false },
                                 onBack = { backStack.close(DsvpnDestination.Profiles) },
                                 onAddProfile = { backStack.open(DsvpnDestination.Profiles, DsvpnDestination.EditProfile()) },
                                 onEditProfile = { profileId ->
@@ -97,12 +109,28 @@ fun DsvpnApp() {
                             )
                         }
                     }
-                    entry<DsvpnDestination.EditProfile> { key ->
+                    entry<DsvpnDestination.EditProfile>(clazzContentKey = { it.toString() }) { key ->
                         WithBadgeTransition {
                             EditProfileRoute(
                                 profileId = key.profileId,
-                                onSaved = { backStack.close(key) },
+                                onOpenVpnApps = { backStack.open(key, DsvpnDestination.VpnApps(key)) },
+                                isCurrentScreen = backStack.lastOrNull() == key,
+                                onSaved = {
+                                    needsReconnect = it
+                                    backStack.close(key)
+                                },
                                 onClose = { backStack.close(key) }
+                            )
+                        }
+                    }
+                    entry<DsvpnDestination.VpnApps> { key ->
+                        // The editor's own store, found by its content key.
+                        val editorStore = rememberViewModelStoreOwner(key.editor.toString(), viewModelStores)
+                        WithBadgeTransition {
+                            VpnAppsRoute(
+                                profileId = key.editor.profileId,
+                                onBack = { backStack.close(key) },
+                                editor = hiltViewModel(editorStore)
                             )
                         }
                     }

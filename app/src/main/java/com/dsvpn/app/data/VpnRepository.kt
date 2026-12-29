@@ -19,6 +19,9 @@ interface VpnRepository {
     fun connect()
     fun disconnect()
 
+    /** Restarts the running tunnel so that it picks up changes to its profile. */
+    suspend fun reconnect()
+
     suspend fun toggleConnection()
 
     suspend fun awaitProfilesLoaded()

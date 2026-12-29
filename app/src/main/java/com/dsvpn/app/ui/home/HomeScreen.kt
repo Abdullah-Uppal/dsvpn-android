@@ -267,7 +267,11 @@ private fun ConnectionStatus(connectionState: ConnectionState) {
     val (title, subtitle) = when (connectionState) {
         is ConnectionState.Disconnected -> "Disconnected" to "Your traffic is not going through the VPN"
         is ConnectionState.Connecting -> "Connecting…" to "Establishing the encrypted tunnel"
-        is ConnectionState.Connected -> "Protected" to "Your traffic is encrypted to your server"
+        is ConnectionState.Connected -> "Protected" to if (connectionState.onlySelectedApps) {
+            "Only the apps you selected use the VPN"
+        } else {
+            "Your traffic is encrypted to your server"
+        }
         is ConnectionState.Reconnecting ->
             "Reconnecting…" to "Attempt ${connectionState.attempt}" +
                 connectionState.maxAttempts?.let { " of $it" }.orEmpty()

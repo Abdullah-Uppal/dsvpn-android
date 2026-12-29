@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
@@ -57,6 +58,9 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
 
     @Volatile
     private var autoReconnect = true
+
+    @Volatile
+    private var onlySelectedApps = false
 
     @Volatile
     private var lastStartId = 0
@@ -189,14 +193,28 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
         }
         builder.setConfigureIntent(activityPendingIntent())
 
-        // Do not exclude our own package: that would send in-app traffic around the VPN.
+        onlySelectedApps = limitToSelectedApps(builder, profile)
         return builder.establish()
     }
 
+    /** Returns false, leaving every app on the VPN, if none of the selected apps are installed. */
+    private fun limitToSelectedApps(builder: Builder, profile: VpnProfile) = profile.vpnApps.allowed.count { packageName ->
+        try {
+            // addAllowedApplication() accepts missing apps, which would leave no app on the VPN.
+            packageManager.getApplicationInfo(packageName, 0)
+            builder.addAllowedApplication(packageName)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            Log.w(TAG, "Selected app $packageName is not installed")
+            false
+        }
+    } > 0
+
     override fun onConnected() {
         val profile = profile ?: return
-        tunnelState.update(ConnectionState.Connected(profile.id))
-        startForegroundNotification(ConnectionState.Connected(profile.id), profile.name)
+        val state = ConnectionState.Connected(profile.id, onlySelectedApps)
+        tunnelState.update(state)
+        startForegroundNotification(state, profile.name)
     }
 
     override fun isOnline(): Boolean = networkMonitor.isOnline

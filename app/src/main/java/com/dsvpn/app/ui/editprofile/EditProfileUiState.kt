@@ -2,6 +2,8 @@ package com.dsvpn.app.ui.editprofile
 
 import android.system.Os
 import android.system.OsConstants
+import com.dsvpn.app.data.InstalledApp
+import com.dsvpn.app.data.model.VpnApps
 import java.net.InetAddress
 
 data class EditProfileUiState(
@@ -12,13 +14,19 @@ data class EditProfileUiState(
     val localTunIp: String = "192.168.192.1",
     val remoteTunIp: String = "192.168.192.254",
     val dnsServers: String = "9.9.9.9, 149.112.112.112",
+    val vpnApps: VpnApps = VpnApps(),
+    /** Null while loading. */
+    val installedApps: List<InstalledApp>? = null,
     val isNewProfile: Boolean = true,
 
     val keyFingerprint: String? = null,
+    val hasNewKey: Boolean = false,
     val keyError: String? = null,
 
     val isSaving: Boolean = false,
-    val isSaved: Boolean = false
+    val isSaved: Boolean = false,
+    /** True if the save changed the settings of the running tunnel. */
+    val needsReconnect: Boolean = false
 ) {
     val hasKey: Boolean get() = keyFingerprint != null
 
@@ -37,9 +45,34 @@ data class EditProfileUiState(
         }
     }
 
+    /** Selected apps can be uninstalled, and those do not count. */
+    val selectedAppNames: List<String>? =
+        installedApps?.filter { it.packageName in vpnApps.selected }?.map { it.label }
+
+    val vpnAppsError: String? = "Select at least one app".takeIf {
+        vpnApps.onlySelected && (vpnApps.selected.isEmpty() || selectedAppNames?.isEmpty() == true)
+    }
+
+    val vpnAppsSummary: String
+        get() {
+            val names = selectedAppNames.orEmpty()
+            return when {
+                !vpnApps.onlySelected -> "All apps"
+                names.isEmpty() -> "Only selected apps"
+                names.size == 1 -> names[0]
+                names.size == 2 -> "${names[0]} and ${names[1]}"
+                else -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
+            }
+        }
+
+    /** Only what the user can edit, to tell whether anything changed. */
+    val edits: List<Any>
+        get() = listOf(name, serverAddress, port, localTunIp, remoteTunIp, dnsServers, vpnApps, hasNewKey)
+
     val isSaveEnabled: Boolean
         get() = name.isNotBlank() && serverAddress.isNotBlank() && !isSaving &&
-            portError == null && localTunIpError == null && remoteTunIpError == null && dnsServersError == null
+            portError == null && localTunIpError == null && remoteTunIpError == null && dnsServersError == null &&
+            vpnAppsError == null
 
     companion object {
         fun parseDnsServers(text: String): List<String> =

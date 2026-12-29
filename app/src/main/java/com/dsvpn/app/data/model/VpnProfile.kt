@@ -12,7 +12,8 @@ data class VpnProfile(
     val localTunIp: String = DsvpnConstants.DEFAULT_LOCAL_TUN_IP,
     val remoteTunIp: String = DsvpnConstants.DEFAULT_REMOTE_TUN_IP,
     val dnsServers: List<String> = DEFAULT_DNS,
-    val mtu: Int = DsvpnConstants.DEFAULT_MTU
+    val mtu: Int = DsvpnConstants.DEFAULT_MTU,
+    val vpnApps: VpnApps = VpnApps()
 ) {
     val endpoint: String get() = "$serverAddress:$serverPort"
 

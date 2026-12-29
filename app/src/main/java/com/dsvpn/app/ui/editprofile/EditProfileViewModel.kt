@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Base64
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dsvpn.app.data.InstalledApps
 import com.dsvpn.app.data.PskStore
 import com.dsvpn.app.data.VpnRepository
 import com.dsvpn.app.data.model.VpnProfile
@@ -28,13 +29,27 @@ import kotlinx.coroutines.withContext
 @HiltViewModel
 class EditProfileViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val repository: VpnRepository
+    private val repository: VpnRepository,
+    installedApps: InstalledApps
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditProfileUiState())
     val uiState: StateFlow<EditProfileUiState> = _uiState.asStateFlow()
 
+    private val savedEdits = MutableStateFlow(EditProfileUiState().edits)
+
+    val hasUnsavedChanges: StateFlow<Boolean> = combine(_uiState, savedEdits) { state, saved ->
+        !state.isSaving && state.edits != saved
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     private var initialized = false
+
+    init {
+        viewModelScope.launch {
+            val apps = installedApps.load()
+            _uiState.update { it.copy(installedApps = apps) }
+        }
+    }
 
     private lateinit var workingProfileId: String
 
@@ -52,7 +67,7 @@ class EditProfileViewModel @Inject constructor(
             val existing = profileId?.let { repository.getProfile(it) }
             workingProfileId = existing?.id ?: repository.createProfileId()
 
-            _uiState.value = if (existing != null) {
+            val loaded = if (existing != null) {
                 EditProfileUiState(
                     profileId = existing.id,
                     name = existing.name,
@@ -61,11 +76,14 @@ class EditProfileViewModel @Inject constructor(
                     localTunIp = existing.localTunIp,
                     remoteTunIp = existing.remoteTunIp,
                     dnsServers = existing.dnsServers.joinToString(", "),
+                    vpnApps = existing.vpnApps,
                     isNewProfile = false
                 )
             } else {
                 EditProfileUiState(profileId = workingProfileId, isNewProfile = true)
             }
+            savedEdits.value = loaded.edits
+            _uiState.update { loaded.copy(installedApps = it.installedApps) }
 
             val fingerprint = repository.keyFingerprint(workingProfileId)
             if (pendingKey == null) _uiState.update { it.copy(keyFingerprint = fingerprint) }
@@ -82,6 +100,14 @@ class EditProfileViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun onDnsServersChange(value: String) = _uiState.update { it.copy(dnsServers = value) }
+
+    fun onOnlySelectedAppsChange(enabled: Boolean) =
+        _uiState.update { it.copy(vpnApps = it.vpnApps.copy(onlySelected = enabled)) }
+
+    fun onAppSelectedChange(packageName: String, selected: Boolean) = _uiState.update {
+        val apps = it.vpnApps.selected
+        it.copy(vpnApps = it.vpnApps.copy(selected = if (selected) apps + packageName else apps - packageName))
+    }
 
     fun importKeyText(text: String) {
         val psk = parseKey(text)
@@ -131,7 +157,7 @@ class EditProfileViewModel @Inject constructor(
     private fun holdKey(psk: ByteArray) {
         pendingKey?.let(Charm::memzero)
         pendingKey = psk
-        _uiState.update { it.copy(keyFingerprint = PskStore.fingerprintOf(psk), keyError = null) }
+        _uiState.update { it.copy(keyFingerprint = PskStore.fingerprintOf(psk), hasNewKey = true, keyError = null) }
     }
 
     /** Sets [EditProfileUiState.isSaved] once everything is on disk. */
@@ -147,9 +173,12 @@ class EditProfileViewModel @Inject constructor(
             localTunIp = state.localTunIp.trim().ifBlank { DsvpnConstants.DEFAULT_LOCAL_TUN_IP },
             remoteTunIp = state.remoteTunIp.trim().ifBlank { DsvpnConstants.DEFAULT_REMOTE_TUN_IP },
             dnsServers = EditProfileUiState.parseDnsServers(state.dnsServers)
-                .ifEmpty { VpnProfile.DEFAULT_DNS }
+                .ifEmpty { VpnProfile.DEFAULT_DNS },
+            vpnApps = state.vpnApps
         )
         val key = pendingKey?.copyOf()
+        val old = repository.getProfile(profile.id)
+        val changesTunnel = key != null || old?.copy(name = profile.name) != profile
         _uiState.update { it.copy(isSaving = true) }
 
         viewModelScope.launch {
@@ -162,7 +191,8 @@ class EditProfileViewModel @Inject constructor(
             }
             _uiState.update {
                 if (saved) {
-                    it.copy(isSaved = true)
+                    val inUse = repository.connectionState.value.activeProfileId == profile.id
+                    it.copy(isSaved = true, needsReconnect = inUse && changesTunnel)
                 } else {
                     it.copy(isSaving = false, keyError = "Couldn't store the key.")
                 }

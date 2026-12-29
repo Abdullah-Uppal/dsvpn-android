@@ -15,4 +15,8 @@ sealed interface DsvpnDestination : NavKey {
 
     @Serializable
     data class EditProfile(val profileId: String? = null) : DsvpnDestination
+
+    /** Edits the unsaved draft held by the [editor] screen below it. */
+    @Serializable
+    data class VpnApps(val editor: EditProfile) : DsvpnDestination
 }

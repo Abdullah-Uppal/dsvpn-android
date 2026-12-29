@@ -47,6 +47,10 @@ class ProfilesViewModel @Inject constructor(
         viewModelScope.launch { repository.selectActiveProfile(id) }
     }
 
+    fun reconnect() {
+        viewModelScope.launch { repository.reconnect() }
+    }
+
     fun deleteProfile(id: String) {
         viewModelScope.launch { repository.deleteProfile(id) }
     }

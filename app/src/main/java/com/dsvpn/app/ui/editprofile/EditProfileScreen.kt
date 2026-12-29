@@ -1,5 +1,6 @@
 package com.dsvpn.app.ui.editprofile
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +24,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -51,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsvpn.app.R
+import com.dsvpn.app.ui.components.ConfirmDialog
 import com.dsvpn.app.ui.components.DeleteProfilesDialog
 import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.DsvpnPageTopBar
@@ -62,7 +67,9 @@ import com.dsvpn.app.ui.components.topBarBlur
 @Composable
 fun EditProfileRoute(
     profileId: String?,
-    onSaved: () -> Unit,
+    onOpenVpnApps: () -> Unit,
+    isCurrentScreen: Boolean,
+    onSaved: (needsReconnect: Boolean) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: EditProfileViewModel = hiltViewModel()
@@ -71,7 +78,25 @@ fun EditProfileRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isInUse by viewModel.isInUse.collectAsStateWithLifecycle()
 
-    LaunchedEffect(uiState.isSaved) { if (uiState.isSaved) onSaved() }
+    LaunchedEffect(uiState.isSaved) { if (uiState.isSaved) onSaved(uiState.needsReconnect) }
+
+    val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsStateWithLifecycle()
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    // This screen is still shown while it slides away under the app list, which handles back itself.
+    BackHandler(enabled = isCurrentScreen && hasUnsavedChanges) { confirmDiscard = true }
+    if (confirmDiscard) {
+        ConfirmDialog(
+            title = "Discard changes?",
+            text = "Your changes to this profile haven't been saved.",
+            confirmLabel = "Discard",
+            dismissLabel = "Keep editing",
+            onConfirm = {
+                confirmDiscard = false
+                onClose()
+            },
+            onDismiss = { confirmDiscard = false }
+        )
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importKeyFile)
@@ -86,6 +111,7 @@ fun EditProfileRoute(
         onLocalTunIpChange = viewModel::onLocalTunIpChange,
         onRemoteTunIpChange = viewModel::onRemoteTunIpChange,
         onDnsServersChange = viewModel::onDnsServersChange,
+        onOpenVpnApps = onOpenVpnApps,
         onImportKeyText = viewModel::importKeyText,
         onImportKeyFile = { filePicker.launch(arrayOf("*/*")) },
         onSaveClick = viewModel::save,
@@ -93,7 +119,7 @@ fun EditProfileRoute(
             viewModel.delete()
             onClose()
         },
-        onCloseClick = onClose,
+        onCloseClick = { if (hasUnsavedChanges) confirmDiscard = true else onClose() },
         modifier = modifier
     )
 }
@@ -109,6 +135,7 @@ fun EditProfileScreen(
     onLocalTunIpChange: (String) -> Unit,
     onRemoteTunIpChange: (String) -> Unit,
     onDnsServersChange: (String) -> Unit,
+    onOpenVpnApps: () -> Unit,
     onImportKeyText: (String) -> Unit,
     onImportKeyFile: () -> Unit,
     onSaveClick: () -> Unit,
@@ -167,6 +194,31 @@ fun EditProfileScreen(
                 ProfileField(uiState.name, onNameChange, "Profile name")
                 ProfileField(uiState.serverAddress, onAddressChange, "Server address", KeyboardType.Uri)
                 ProfileField(uiState.port, onPortChange, "Port", KeyboardType.Number, uiState.portError)
+            }
+
+            DsvpnSection(title = "Apps") {
+                SegmentedListItem(
+                    onClick = onOpenVpnApps,
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                    colors = DsvpnDefaults.itemColors(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    leadingContent = { ShapedIcon(R.drawable.ic_apps) },
+                    supportingContent = {
+                        Text(
+                            text = uiState.vpnAppsError ?: uiState.vpnAppsSummary,
+                            color = if (uiState.vpnAppsError != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                Color.Unspecified
+                            }
+                        )
+                    },
+                    trailingContent = {
+                        Icon(painterResource(R.drawable.ic_chevron_right_outlined), contentDescription = null)
+                    }
+                ) {
+                    Text("Apps using the VPN")
+                }
             }
 
             FormSection(title = "Tunnel") {

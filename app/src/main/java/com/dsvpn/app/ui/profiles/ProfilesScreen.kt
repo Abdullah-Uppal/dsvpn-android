@@ -42,8 +42,10 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -86,6 +88,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ProfilesRoute(
+    needsReconnect: Boolean,
+    onReconnectOffered: () -> Unit,
     onBack: () -> Unit,
     onAddProfile: () -> Unit,
     onEditProfile: (String) -> Unit,
@@ -95,6 +99,19 @@ fun ProfilesRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(needsReconnect) {
+        if (!needsReconnect) return@LaunchedEffect
+        onReconnectOffered()
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = "Reconnect to use your changes",
+                actionLabel = "Reconnect",
+                withDismissAction = true,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.reconnect()
+        }
+    }
     ProfilesScreen(
         uiState = uiState,
         onToggleSelected = { profile -> viewModel.toggleProfileSelected(profile.id) },
