@@ -129,7 +129,7 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             tunnelState.update(ConnectionState.Connecting(profile.id))
             Log.i(TAG, "Connecting to ${profile.serverAddress}:${profile.serverPort}")
             connection = TunnelConnection(
-                resolveServer = { InetAddress.getByName(profile.serverAddress) },
+                resolveServer = { resolve(profile.serverAddress) },
                 serverPort = profile.serverPort,
                 psk = psk,
                 profileId = profile.id,
@@ -137,6 +137,15 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
                 callbacks = this
             ).also { it.start() }
         }
+    }
+
+    private fun resolve(host: String): InetAddress {
+        val blocked = LocalNetwork.isBlocked(this)
+        // Looking up a .local name needs the permission too.
+        if (blocked && LocalNetwork.isLocalHost(host)) throw LocalNetworkBlockedException()
+        val address = InetAddress.getByName(host)
+        if (blocked && LocalNetwork.isLocal(address)) throw LocalNetworkBlockedException()
+        return address
     }
 
     override fun protectSocket(socket: Socket): Boolean = protect(socket)

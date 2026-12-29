@@ -118,6 +118,13 @@ class TunnelConnection(
 
             if (!running.get()) return
 
+            // Only the user can fix this, so retrying is pointless.
+            val blocked = outcome.exceptionOrNull() as? LocalNetworkBlockedException
+            if (blocked != null) {
+                finish(DisconnectInfo.Code.LOCAL_NETWORK_BLOCKED, blocked.message.orEmpty())
+                return
+            }
+
             if (!autoReconnect()) {
                 finishWithoutRetry(established, outcome.exceptionOrNull())
                 return

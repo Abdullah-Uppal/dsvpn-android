@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -78,6 +79,7 @@ import com.dsvpn.app.ui.components.DsvpnDefaults
 import com.dsvpn.app.ui.components.ProfileBadge
 import com.dsvpn.app.ui.components.ShapedIcon
 import com.dsvpn.app.ui.components.toPath
+import com.dsvpn.app.vpn.LocalNetwork
 
 @Composable
 fun HomeRoute(
@@ -87,6 +89,7 @@ fun HomeRoute(
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var consentDenied by rememberSaveable { mutableStateOf(false) }
 
     val consentLauncher = rememberLauncherForActivityResult(
@@ -99,6 +102,16 @@ fun HomeRoute(
             consentDenied = true
         }
     }
+
+    val connect = {
+        val consent = viewModel.consentIntent()
+        if (consent != null) consentLauncher.launch(consent) else viewModel.toggleConnection()
+    }
+
+    // Connects even if denied: the service then reports what is blocking it.
+    val localNetworkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { connect() }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -113,8 +126,13 @@ fun HomeRoute(
         uiState = uiState,
         consentDenied = consentDenied,
         onConnectClick = {
-            val consent = viewModel.consentIntent()
-            if (consent != null) consentLauncher.launch(consent) else viewModel.toggleConnection()
+            val askFirst = !uiState.connectionState.isEngaged &&
+                uiState.usesLocalNetwork && LocalNetwork.isBlocked(context)
+            if (askFirst) {
+                localNetworkLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            } else {
+                connect()
+            }
         },
         onOpenProfiles = onOpenProfiles,
         onOpenSettings = onOpenSettings,

@@ -82,6 +82,14 @@ class AutoReconnectTest {
     }
 
     @Test
+    fun on_blockedLocalNetworkStopsWithoutRetrying() {
+        start(autoReconnect = true) { throw LocalNetworkBlockedException() }
+
+        assertEquals(DisconnectInfo.Code.LOCAL_NETWORK_BLOCKED, callbacks.awaitStop().code)
+        assertEquals(0, callbacks.reconnecting.get())
+    }
+
+    @Test
     fun on_offlineFailuresAreNotCounted() {
         callbacks.online = false
         val lookups = CountDownLatch(5)
