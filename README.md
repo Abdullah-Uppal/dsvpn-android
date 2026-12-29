@@ -81,3 +81,7 @@ To run the tests, connect a device or start an emulator. They replace the app's 
 
 - [dsvpn](https://github.com/jedisct1/dsvpn) by Frank Denis: the protocol and the bundled Charm cipher, under the [MIT License](licenses/dsvpn.txt).
 - [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk): the app's font, under the [SIL Open Font License](licenses/hanken-grotesk.txt).
+
+## License
+
+[MIT](LICENSE). The dsvpn code and the font keep their own licenses, listed above.
