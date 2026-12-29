@@ -12,8 +12,6 @@ object DsvpnConstants {
 
     const val RECONNECT_ATTEMPTS = 100
 
-    const val TS_TOLERANCE_SECONDS = 7200L
-
     const val DEFAULT_PORT = 443
 
     const val DEFAULT_LOCAL_TUN_IP = "192.168.192.1"
