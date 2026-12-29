@@ -14,6 +14,7 @@ import com.dsvpn.app.vpn.crypto.Charm
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import java.io.DataInputStream
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.ServerSocket
 import javax.inject.Inject
@@ -26,6 +27,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -74,15 +76,20 @@ class VpnServiceTest {
         repository.connect()
         awaitConnected()
 
-        val dns = withTimeout(5_000) {
-            var properties = vpnProperties()
-            while (properties == null) {
-                delay(50)
-                properties = vpnProperties()
-            }
-            properties.dnsServers.map { it.hostAddress }
-        }
-        assertEquals(VpnProfile.DEFAULT_DNS, dns)
+        assertEquals(VpnProfile.DEFAULT_DNS, awaitVpnProperties().dnsServers.map { it.hostAddress })
+    }
+
+    @Test
+    fun usesTheIpv6AddressTheServerExpects() = runBlocking {
+        prepareProfile("127.0.0.1")
+        repository.connect()
+        awaitConnected()
+
+        val properties = awaitVpnProperties()
+        val ipv6 = properties.linkAddresses.map { it.address }.filterIsInstance<Inet6Address>()
+            .filterNot { it.isLinkLocalAddress }
+        assertEquals(listOf(InetAddress.getByName("fd44:5356:504e::192.168.192.1")), ipv6)
+        assertTrue(properties.routes.any { it.isDefaultRoute && it.destination.address is Inet6Address })
     }
 
     @Test
@@ -189,6 +196,15 @@ class VpnServiceTest {
 
     private suspend fun awaitDisconnected() = withTimeout(10_000) {
         repository.connectionState.first { it is ConnectionState.Disconnected }
+    }
+
+    private suspend fun awaitVpnProperties(): LinkProperties = withTimeout(5_000) {
+        var properties = vpnProperties()
+        while (properties == null) {
+            delay(50)
+            properties = vpnProperties()
+        }
+        properties
     }
 
     private suspend fun awaitNoVpn() = withTimeout(5_000) {

@@ -172,16 +172,10 @@ class DsvpnVpnService : VpnService(), TunnelConnection.Callbacks {
             .addRoute("0.0.0.0", 0)
 
         // Route IPv6 into the tunnel too, so it cannot leak around it.
-        profile.localTunIp.split(".").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }
-            ?.let { octets ->
-                val local6 = "64:ff9b::%02x%02x:%02x%02x".format(
-                    octets[0], octets[1], octets[2], octets[3]
-                )
-                runCatching {
-                    builder.addAddress(local6, 128)
-                    builder.addRoute("::", 0)
-                }.onFailure { Log.w(TAG, "IPv6 setup skipped", it) }
-            }
+        runCatching {
+            builder.addAddress(TunnelIpv6.addressFor(profile.localTunIp), 128)
+            builder.addRoute("::", 0)
+        }.onFailure { Log.w(TAG, "IPv6 setup skipped", it) }
 
         // With no DNS server set, Android uses the underlying network's, outside the tunnel's protection.
         profile.dnsServers.filter { it.isNotBlank() }.ifEmpty { VpnProfile.DEFAULT_DNS }
