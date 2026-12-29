@@ -48,6 +48,13 @@ class HomeViewModelTest {
         home.cancel()
     }
 
+    @Test
+    fun staysLoadingUntilTheStoredProfileAndKeyAreKnown() = runBlocking {
+        assertTrue(repository.saveKey(PROFILE_ID, ByteArray(32) { 1 }))
+        val first = withTimeout(5_000) { HomeViewModel(repository).uiState.first { !it.isLoading } }
+        assertTrue(first.canConnect)
+    }
+
     private companion object {
         const val PROFILE_ID = "home-test"
     }

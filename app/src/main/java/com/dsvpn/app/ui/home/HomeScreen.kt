@@ -11,8 +11,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -56,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -67,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -207,28 +211,41 @@ fun HomeScreen(
                 ConnectionStatus(uiState.connectionState)
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val loaded by animateFloatAsState(
+                targetValue = if (uiState.isLoading) 0f else 1f,
+                animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
+                label = "homeLoaded"
+            )
+            Column {
                 HomeNotice(uiState = uiState, consentDenied = consentDenied)
-                ServerCard(profile = uiState.activeProfile, onClick = onOpenProfiles)
-                Row(
-                    modifier = Modifier.height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = loaded
+                        translationY = (1f - loaded) * 24.dp.toPx()
+                    }
                 ) {
-                    val colors = MaterialTheme.colorScheme
-                    InfoTile(
-                        icon = R.drawable.ic_key_outlined,
-                        label = "Key",
-                        value = if (uiState.hasKey) "Ready" else "Missing",
-                        containerColor = if (uiState.hasKey) colors.tertiaryContainer else colors.errorContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    InfoTile(
-                        icon = R.drawable.ic_shield_lock_filled,
-                        label = "Charm",
-                        value = "256-bit",
-                        containerColor = colors.secondaryContainer,
-                        modifier = Modifier.weight(1f)
-                    )
+                    ServerCard(profile = uiState.activeProfile, onClick = onOpenProfiles)
+                    Row(
+                        modifier = Modifier.height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val colors = MaterialTheme.colorScheme
+                        InfoTile(
+                            icon = R.drawable.ic_key_outlined,
+                            label = "Key",
+                            value = if (uiState.hasKey) "Ready" else "Missing",
+                            containerColor = if (uiState.hasKey) colors.tertiaryContainer else colors.errorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        InfoTile(
+                            icon = R.drawable.ic_shield_lock_filled,
+                            label = "Charm",
+                            value = "256-bit",
+                            containerColor = colors.secondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -315,9 +332,12 @@ private fun ConnectionStatus(connectionState: ConnectionState) {
     }
 }
 
+private data class Notice(val text: String, val isError: Boolean)
+
 @Composable
 private fun HomeNotice(uiState: HomeUiState, consentDenied: Boolean) {
     val setupMessage = when {
+        uiState.isLoading -> null
         uiState.activeProfile == null -> "Add a profile to get started."
         !uiState.hasKey -> "This profile has no key yet. Import vpn.key to connect."
         else -> null
@@ -326,9 +346,19 @@ private fun HomeNotice(uiState: HomeUiState, consentDenied: Boolean) {
         consentDenied -> "VPN permission is required to connect."
         else -> setupMessage ?: uiState.failureMessage
     }
-    val isError = consentDenied || setupMessage == null
+    val current = message?.let { Notice(it, isError = consentDenied || setupMessage == null) }
+    // Keeps the text and colour while the notice animates out.
+    var shown by remember { mutableStateOf(current) }
+    if (current != null) shown = current
+    val (text, isError) = shown ?: return
 
-    AnimatedVisibility(visible = message != null) {
+    val sizeSpec = MaterialTheme.motionScheme.slowSpatialSpec<IntSize>()
+    val fadeSpec = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    AnimatedVisibility(
+        visible = current != null,
+        enter = expandVertically(sizeSpec) + fadeIn(fadeSpec),
+        exit = shrinkVertically(sizeSpec) + fadeOut(fadeSpec)
+    ) {
         Surface(
             color = if (isError) {
                 MaterialTheme.colorScheme.errorContainer
@@ -336,7 +366,10 @@ private fun HomeNotice(uiState: HomeUiState, consentDenied: Boolean) {
                 MaterialTheme.colorScheme.tertiaryContainer
             },
             shape = MaterialTheme.shapes.largeIncreased,
-            modifier = Modifier.fillMaxWidth()
+            // Inside the animation, so that the gap opens and closes with the notice.
+            modifier = Modifier
+                .padding(bottom = 8.dp)
+                .fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -349,7 +382,7 @@ private fun HomeNotice(uiState: HomeUiState, consentDenied: Boolean) {
                     ),
                     contentDescription = null
                 )
-                Text(text = message.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                Text(text = text, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

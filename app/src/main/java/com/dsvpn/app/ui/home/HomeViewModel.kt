@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -29,7 +31,7 @@ class HomeViewModel @Inject constructor(
         .distinctUntilChanged()
         .flatMapLatest { id -> if (id == null) flowOf(false) else repository.hasKey(id) }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val loadedState = combine(
         repository.connectionState,
         repository.profiles,
         repository.activeProfileId,
@@ -42,10 +44,15 @@ class HomeViewModel @Inject constructor(
             lastDisconnect = lastDisconnect,
             hasKey = hasKey
         )
+    }
+
+    val uiState: StateFlow<HomeUiState> = flow {
+        repository.awaitProfilesLoaded()
+        emitAll(loadedState)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = HomeUiState()
+        initialValue = HomeUiState(connectionState = repository.connectionState.value, isLoading = true)
     )
 
     fun consentIntent(): Intent? = repository.consentIntent()

@@ -9,7 +9,9 @@ data class HomeUiState(
     val connectionState: ConnectionState = ConnectionState.Disconnected,
     val activeProfile: VpnProfile? = null,
     val lastDisconnect: DisconnectInfo? = null,
-    val hasKey: Boolean = false
+    val hasKey: Boolean = false,
+    /** True until the stored profiles are known: too early to say that one is missing. */
+    val isLoading: Boolean = false
 ) {
     val canConnect: Boolean get() = activeProfile != null && hasKey
 
